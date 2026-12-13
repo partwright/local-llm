@@ -1,6 +1,6 @@
 """One Responses-API request the way opencode sends it: a tool, reasoning effort, streaming.
 
-python3 tests/test_responses.py [base_url]  -> prints the event types, the tool call and usage.
+python3 probes/responses.py [base_url]  -> prints the event types, the tool call and usage.
 """
 
 import json

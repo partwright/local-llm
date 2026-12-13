@@ -7,7 +7,7 @@ the Responses-API reshaping in the proxy.
 
 ```
 tailnet devices ──► tailscale serve :443 ──┐  (token required)
-this Mac ─────────────────────────────────┼─► proxy.py :11434 ──► llama-server :11435 ──► GPU
+this Mac ─────────────────────────────────┼─► local_llm :11434 ──► llama-server :11435 ──► GPU
 pods ──► Service ──► chisel pod ══ tunnel ═┘   (slot queue,        (2 slots x 128k,
                                                 state on SSD,       Q4 weights + IQ4_NL
                                                 starts/stops        engram, 27 GB)
@@ -18,10 +18,10 @@ pods ──► Service ──► chisel pod ══ tunnel ═┘   (slot queue, 
 
 ```
 brew install llama.cpp          # measured on build 12977
-python3 download.py             # Q4 shard 1 + IQ4_NL engram into .cache/models, sha256-checked
-./install.sh                    # proxy under launchd, Tailscale at login, tailscale serve
-python3 -m unittest tests/test_proxy.py   # proxy logic, no model needed
-python3 tests/test_restore.py   # model loaded: PASS = llama-server reuses a restored slot
+uv run python -m local_llm.download   # Q4 shard 1 + IQ4_NL engram, sha256-checked
+./install.sh                    # uv sync, proxy under launchd, Tailscale at login, tailscale serve
+./check.sh                      # ruff, pyright, pytest against a fake llama-server; no model
+uv run python probes/restore.py # model loaded: PASS = llama-server reuses a restored slot
 RELAY_NS=<namespace> ./relay.sh up   # only for pods: Docker running, kubectl logged in
 ```
 
@@ -32,15 +32,11 @@ weights or the KV type invalidates the slot files: unload, then empty `.cache/sl
 
 ## Endpoints
 
-Every OpenAI, Responses and Anthropic Messages path of llama-server goes through, with slot
-restore on the generation ones; the first request loads the weights (a few seconds when the
-files are in the page cache, longer cold).
-
-- `GET /health`: answered by the proxy, never loads the model.
-- `GET /admin/status`: loaded, quant, pid, requests in flight, seconds until unload.
-- `GET /admin/models`: every weight file under `.cache/models` with its size and whether the
-  running server maps it.
-- `POST /admin/load {"quant": "q4"}`, `POST /admin/unload`: 409 while a request is in flight.
+`GET /` lists every endpoint, whether it needs the token, and the token rule, without a token;
+`/openapi.json` and `/docs` describe the same routes, from the same route table. Generation
+paths (OpenAI, Responses, Anthropic Messages) run on a slot restored from SSD; the first request
+loads the weights (seconds when the files are in the page cache, longer cold); any other path
+is forwarded to llama-server as is.
 
 **Access.** The proxy listens on loopback only. `tailscale serve` publishes it to tailnet
 devices as `https://<machine>.<tailnet>.ts.net`, never to the internet (that would be funnel)
@@ -58,11 +54,11 @@ as its key.
   fit at 27 GB resident.
 - **Few slots, many clients.** An agent spends much of its wall clock in tools, so a slot per
   client idles; a stateless slot per turn re-prefills the whole context every turn (under Ollama
-  every trial timed out on that). `proxy.py` keys a conversation by its system prompt and first
+  every trial timed out on that). The proxy keys a conversation by its system prompt and first
   user message, waits for a free slot, restores the conversation's slot file unless the slot
   still holds it, pins `id_slot`, streams the reply, and saves the state back. 7.5k tokens save
   in 0.3 s and restore in 0.08 s against 13 s of prefill; Qwen4's recurrent layers restore too.
-  Files are LRU-evicted past `--cap-gb` (40); an evicted conversation pays one cold prefill.
+  Files are LRU-evicted past `slot_cache_gb` (40); an evicted conversation pays one cold prefill.
 - **Two slots, not three.** Decode is one shared GPU budget split across slots:
 
   | streams | tok/s a stream | context |
@@ -86,7 +82,7 @@ as its key.
 - **Effort.** Qwen4's template knows `xhigh`, `high`, `low` and `off`; `medium` is a 500.
 - **The proxy reshapes Responses input.** llama-server's `/v1/responses` takes content only as an
   array of parts; opencode sends plain strings, untyped assistant messages and empty reasoning
-  items. A request llama-server still rejects is kept as `.cache/logs/rejected_<time>_<status>.json`.
+  items. A request llama-server still rejects is kept in `.cache/logs/rejected_<time>_<code>.json`.
 
 ## Relay traps
 
@@ -100,9 +96,17 @@ as its key.
 - The pod URL is the `.svc.cluster.local` name; a server's DNS-rebinding guard refuses the bare
   Service name.
 
-## Files
+## Code
 
-- `.cache/` (ignored): `models/` weights, `slots/` slot files, `logs/` logs and rejected
-  requests, `token`, `load/` load-test output.
-- `tests/load.py` drives N agent-shaped streams through the proxy and reports per-stream decode.
-- `tools/therm.sh` prints thermal pressure, GPU residency and power every 10 s (sudo).
+One responsibility a module in `local_llm/`; `app.py` only wires them into routes.
+
+- `supervisor.py` owns the llama-server process: load on demand, idle unload, never under a
+  request in flight. `turns.py` runs one generation on a slot (`slots.py`: queue with affinity,
+  files on SSD). `upstream.py` is the HTTP client to llama-server, `conversation.py` what a
+  request continues and the Responses reshaping, `auth.py` the token rule, `weights.py` the
+  files on disk, `config.py` `config.toml`.
+- Async throughout (FastAPI on uvicorn, httpx): FastAPI because the route table also yields the
+  OpenAPI schema and the public index, and the MCP SDK mounts into the same Starlette app.
+- `probes/` need the model: slot restore, an opencode-shaped Responses call, an agent-shaped load
+  test. `tools/therm.sh` prints thermal pressure, GPU residency and power every 10 s (sudo).
+- `.cache/` (ignored): `models/`, `slots/`, `logs/` (proxy, server, rejected requests), `token`.

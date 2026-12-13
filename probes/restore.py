@@ -1,6 +1,6 @@
 """Does a slot file restore a hybrid model's state so the next turn reuses the prefix?
 
-python3 tests/test_restore.py [base_url]  -> prints prompt_n / cache_n per step; PASS if the restored
+python3 probes/restore.py [base_url]  -> prints prompt_n / cache_n per step; PASS if the restored
 turn reuses nearly the whole saved prompt.
 """
 

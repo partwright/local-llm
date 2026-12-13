@@ -1,7 +1,7 @@
 """Agent-shaped load through the proxy: N streams with private growing contexts, a turn, then
 tool time; reads llama.cpp's `timings` from /v1/chat/completions.
 
-python3 tests/load.py [N ...]   -> prints a row per N, writes .cache/load/load_<N>.json
+python3 probes/load.py [N ...]   -> prints a row per N, writes .cache/load/load_<N>.json
 """
 
 import json

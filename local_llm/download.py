@@ -1,6 +1,6 @@
 """Fetch GGUF files from Hugging Face into .cache/models/<repo name>/, resuming, sha256-checked.
 
-python3 download.py [repo] [revision] [path ...]   (defaults: the files serve.sh q4 loads)
+python -m local_llm.download [repo] [revision] [path ...]   (defaults: the files serve.sh q4 loads)
 """
 
 import hashlib
@@ -68,7 +68,7 @@ def main() -> None:
     repo = sys.argv[1] if len(sys.argv) > 1 else REPO
     revision = sys.argv[2] if len(sys.argv) > 2 else REVISION
     files = sys.argv[3:] or FILES
-    root = Path(__file__).parent / ".cache" / "models" / repo.split("/")[1]
+    root = Path(__file__).resolve().parent.parent / ".cache" / "models" / repo.split("/")[1]
     for path in files:
         fetch(repo, revision, path, root)
 
