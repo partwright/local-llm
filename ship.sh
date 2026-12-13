@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 # The ssh alias of the work MacBook; ~/.ssh/config holds the user and the key.
-HOST=work-mac
+HOST=day
 out=$PWD/.cache/build/dist
 
 LAB_DIST=$out ./dist.sh

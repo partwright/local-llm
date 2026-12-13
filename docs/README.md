@@ -141,7 +141,7 @@ One responsibility a module in `local_llm/`; `app.py` only wires them into route
 
 ## Deploy
 
-`ship.sh` builds with `dist.sh` and rsyncs over ssh to the `work-mac` alias (user and key in
+`ship.sh` builds with `dist.sh` and rsyncs over ssh to the `day` alias (user and key in
 `~/.ssh/config`); the app's own `install.sh` signs it ad hoc, writes the LaunchAgents, restarts
 the proxy and waits for `/health`. A host gets an app, never a checkout: nothing to `uv sync`, no
 Homebrew llama.cpp to upgrade under the measurements.

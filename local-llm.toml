@@ -2,5 +2,5 @@
 
 [ship.work]
 about = "LocalLLM.app onto the work MacBook, its agents reinstalled"
-host = "work-mac"
+host = "day"
 run = "ship.sh"
