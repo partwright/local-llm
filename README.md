@@ -18,7 +18,7 @@ pods ──► Service ──► chisel pod ══ tunnel ═┘   (slot queue, 
 
 ```
 brew install llama.cpp          # measured on build 12977
-./install.sh                    # uv sync, proxy under launchd, Tailscale at login, tailscale serve
+./install.sh                    # uv sync, proxy under launchd as LocalLLM.app, Tailscale at login, serve
 curl -X POST localhost:11434/admin/models -H 'Content-Type: application/json' -d @model.json
 ./check.sh                      # ruff, pyright, pytest against a fake llama-server; no model
 uv run python probes/restore.py # model loaded: PASS = llama-server reuses a restored slot
