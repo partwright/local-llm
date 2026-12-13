@@ -4,7 +4,6 @@ route table that serves requests, so it cannot drift from them."""
 from __future__ import annotations
 
 import asyncio
-import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Any
@@ -22,7 +21,7 @@ from .launch import argv, server_params
 from .meter import Timing
 from .registry import ModelEntry, Registry, RegistryError
 from .slots import SlotQueue, SlotStore
-from .speed import Group, Sample, SpeedLog
+from .speed import Group, SpeedStats
 from .storage import Storage, Usage
 from .supervisor import BusyError, LoadError, Status, Supervisor
 from .turns import Turns
@@ -134,7 +133,7 @@ def create_app(
     storage = Storage(cfg.cache)
     hub = Hub(hub_transport)
     downloads = Downloads(hub, registry, storage.models_root)
-    speed = SpeedLog(cfg.cache / "speed.jsonl")
+    speed = SpeedStats(cfg.cache / "speed.json")
     client = LlamaClient(cfg.upstream, cfg.cache / "logs", transport)
     slots = SlotQueue(cfg.slots)
     storage.slots_dir.mkdir(parents=True, exist_ok=True)  # llama-server will not create it
@@ -155,12 +154,12 @@ def create_app(
         on_stop=slots.forget,
     )
 
-    def record(endpoint: str, streams: int, timing: Timing) -> None:
+    def record(streams: int, timing: Timing) -> None:
         name = supervisor.model
         if name is None:
             return
         params = server_params(cfg, registry.get(name))
-        speed.append(Sample(time.time(), name, params, endpoint, streams, timing))
+        speed.record(name, params, streams, timing)
 
     turns = Turns(client, slots, store, record)
     guard = Depends(TokenGuard(load_or_create_token(cfg.cache / "token")))
@@ -283,7 +282,7 @@ def create_app(
 
     @admin.get("/speed", summary="Prefill and decode tokens/s by model, parameters, load, context")
     async def get_speed(model: str | None = None) -> list[Group]:
-        return await asyncio.to_thread(speed.summary, model)
+        return speed.summary(model)
 
     @admin.post("/load", summary="Load a model now, or switch to another; 409 while busy")
     async def load(req: LoadRequest | None = None) -> Status:

@@ -5,7 +5,7 @@ from pathlib import Path
 
 from local_llm.launch import ServerParams
 from local_llm.meter import Meter, Source, Timing
-from local_llm.speed import Sample, SpeedLog, context_bucket
+from local_llm.speed import SpeedStats, context_bucket
 
 PARAMS = ServerParams(slots=2, ctx_per_slot=131072, kv_type="q8_0", args=[])
 
@@ -76,37 +76,43 @@ def test_no_timing_without_a_split() -> None:
 
 
 def test_rate_is_tokens_over_time_not_mean_of_rates(tmp_path: Path) -> None:
-    log = SpeedLog(tmp_path / "speed.jsonl")
+    stats = SpeedStats(tmp_path / "speed.json")
     # 100 tokens in 1 s and 100 tokens in 4 s: 200 / 5 s = 40 tok/s; a mean of rates says 62.5
     for ms in (1000.0, 4000.0):
-        timing = Timing(Source.SERVER, 0, 1000, 500.0, 100, ms)
-        log.append(Sample(0.0, "m", PARAMS, "/v1/chat/completions", 2, timing))
-    (group,) = log.summary()
+        stats.record("m", PARAMS, 2, Timing(Source.SERVER, 0, 1000, 500.0, 100, ms))
+    (group,) = stats.summary()
     assert group["decode_tokens_per_s"] == 40.0
     assert group["prompt_tokens_per_s"] == 2000.0
     assert group["turns"] == 2 and group["context"] == "0-8k"
 
 
 def test_groups_split_by_params_streams_source_and_context(tmp_path: Path) -> None:
-    log = SpeedLog(tmp_path / "speed.jsonl")
+    stats = SpeedStats(tmp_path / "speed.json")
     t = Timing(Source.SERVER, 0, 10, 1.0, 10, 1.0)
-    log.append(Sample(0.0, "m", PARAMS, "/x", 1, t))
-    log.append(Sample(0.0, "m", PARAMS, "/x", 2, t))
-    log.append(Sample(0.0, "m", {**PARAMS, "slots": 3}, "/x", 2, t))
-    log.append(Sample(0.0, "m", PARAMS, "/x", 2, Timing(Source.MEASURED, 0, 10, 1.0, 10, 1.0)))
-    log.append(Sample(0.0, "m", PARAMS, "/x", 2, Timing(Source.SERVER, 50_000, 10, 1.0, 10, 1.0)))
-    log.append(Sample(0.0, "other", PARAMS, "/x", 1, t))
-    assert len(log.summary()) == 6
-    assert len(log.summary("m")) == 5
+    stats.record("m", PARAMS, 1, t)
+    stats.record("m", PARAMS, 2, t)
+    stats.record("m", {**PARAMS, "slots": 3}, 2, t)
+    stats.record("m", PARAMS, 2, Timing(Source.MEASURED, 0, 10, 1.0, 10, 1.0))
+    stats.record("m", PARAMS, 2, Timing(Source.SERVER, 50_000, 10, 1.0, 10, 1.0))
+    stats.record("other", PARAMS, 1, t)
+    assert len(stats.summary()) == 6
+    assert len(stats.summary("m")) == 5
 
 
-def test_a_torn_line_is_skipped(tmp_path: Path) -> None:
-    path = tmp_path / "speed.jsonl"
-    log = SpeedLog(path)
-    log.append(Sample(0.0, "m", PARAMS, "/x", 1, Timing(Source.SERVER, 0, 1, 1.0, 1, 1.0)))
-    with path.open("a") as f:
-        f.write('{"ts": 1.0, "mod')  # a crash mid-write
-    assert len(log.samples()) == 1
+def test_totals_survive_a_restart(tmp_path: Path) -> None:
+    path = tmp_path / "speed.json"
+    SpeedStats(path).record("m", PARAMS, 1, Timing(Source.SERVER, 0, 10, 100.0, 50, 1000.0))
+    again = SpeedStats(path)
+    again.record("m", PARAMS, 1, Timing(Source.SERVER, 0, 10, 100.0, 50, 1000.0))
+    (group,) = again.summary()
+    assert group["turns"] == 2 and group["decode_tokens"] == 100
+
+
+def test_an_unreadable_file_is_set_aside(tmp_path: Path) -> None:
+    path = tmp_path / "speed.json"
+    path.write_text('[{"model": "m", "serv')
+    assert SpeedStats(path).summary() == []
+    assert (tmp_path / "speed.bad").exists()
 
 
 def test_context_buckets() -> None:

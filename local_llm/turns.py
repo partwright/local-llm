@@ -16,7 +16,7 @@ from .slots import SlotQueue, SlotStore
 from .upstream import LlamaClient, Reply
 
 log = logging.getLogger(__name__)
-OnTiming = Callable[[str, int, Timing], None]  # endpoint, peak concurrent streams, timing
+OnTiming = Callable[[int, Timing], None]  # peak concurrent streams, timing
 
 
 class Turns:
@@ -72,7 +72,7 @@ class Turns:
                     yield chunk
             finally:
                 # shielded: a client hanging up must not leak the slot or skip the save
-                await asyncio.shield(self._finish(slot, key, turn, path, meter, waited, restored))
+                await asyncio.shield(self._finish(slot, key, turn, meter, waited, restored))
 
         return Reply(upstream.status, upstream.headers, chunks())
 
@@ -81,7 +81,6 @@ class Turns:
         slot: int,
         key: str | None,
         turn: int,
-        path: str,
         meter: Meter,
         waited: float,
         restored: object,
@@ -93,7 +92,7 @@ class Turns:
                 saved = (await self._client.slot_action(slot, "save", key)).get("n_saved")
             timing = meter.result()
             if timing is not None:
-                self._on_timing(path, streams, timing)
+                self._on_timing(streams, timing)
             log.info(
                 "slot %d key %s wait %.1fs restored %s saved %s streams %d %s",
                 slot,

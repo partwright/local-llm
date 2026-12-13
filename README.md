@@ -49,11 +49,12 @@ path is forwarded to llama-server as is.
   `DELETE /admin/cache` empties (refused while a turn runs, since a turn may be restoring).
 - **Speed** comes from llama-server's `timings` (every streamed reply and non-streamed Chat and
   Messages); a non-streamed Responses reply has none, so the proxy times the stream itself
-  (first delta, last chunk) and marks the sample `measured`. One JSON line a turn in
-  `.cache/speed.jsonl`: appending survives a crash with at most a torn line, and the raw history
-  can be regrouped. Summaries group by model, server parameters (slots, context, KV type, flags),
-  source, peak concurrent streams and context bucket, and divide total tokens by total time: a
-  mean of per-turn rates would weigh a 10-token reply like a 10k-token one.
+  (first delta, last chunk) and marks the group `measured`. Turns are reduced as they finish
+  into token and time sums per model, server parameters (slots, context, KV type, flags),
+  source, peak concurrent streams and context bucket: `.cache/speed.json` is that dict,
+  replaced atomically after each turn. Sums make adding a turn exact and a rate total tokens
+  over total time; a mean of per-turn rates would weigh a 10-token reply like a 10k-token one.
+  The price: history cannot be regrouped and per-turn spread is gone.
 
 **Access.** The proxy listens on loopback only. `tailscale serve` publishes it to tailnet
 devices as `https://<machine>.<tailnet>.ts.net`, never to the internet (that would be funnel)
@@ -134,4 +135,4 @@ One responsibility a module in `local_llm/`; `app.py` only wires them into route
   OpenAPI schema and the public index, and the MCP SDK mounts into the same Starlette app.
 - `probes/` need the model: slot restore, an opencode-shaped Responses call, an agent-shaped load
   test. `tools/therm.sh` prints thermal pressure, GPU residency and power every 10 s (sudo).
-- `.cache/` (ignored): `models/`, `models.json`, `slots/`, `speed.jsonl`, `logs/`, `token`.
+- `.cache/` (ignored): `models/`, `models.json`, `slots/`, `speed.json`, `logs/`, `token`.
