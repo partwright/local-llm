@@ -8,7 +8,7 @@ port = 11434
 port = 11435
 # Model the first request loads when nothing is loaded; a name in the model registry.
 default_model = "qwen4-q4"
-# Concurrent generations; each slot splits the GPU's decode, see the README.
+# Concurrent generations; each slot splits the GPU's decode, see docs/README.md.
 slots = 2
 # Context per slot in tokens; agent prompts reach 100k+.
 ctx_per_slot = 131072
