@@ -1,0 +1,95 @@
+"""Stand-ins for llama-server and Hugging Face, shared by the tests."""
+
+import hashlib
+import json
+from pathlib import Path
+
+import httpx
+
+from local_llm.config import Config
+
+SLEEPER = ["python3", "-c", "import time; time.sleep(3600)"]
+
+
+def config(root: Path, idle_s: float = 900) -> Config:
+    return Config(
+        root=root,
+        host="127.0.0.1",
+        port=0,
+        server_port=1,
+        default_model="tiny",
+        slots=2,
+        ctx_per_slot=4096,
+        kv_type="q8_0",
+        idle_unload_s=idle_s,
+        slot_cache_gb=1,
+    )
+
+
+class FakeLlama:
+    """Records what the proxy asks of llama-server; replies carry llama.cpp's timings."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str]] = []
+        self.generations: list[dict] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/health":
+            return httpx.Response(200, json={"status": "ok"})
+        if path.startswith("/slots/"):
+            self.calls.append((path, request.url.params["action"]))
+            return httpx.Response(200, json={"n_saved": 7, "n_restored": 7})
+        if path == "/v1/chat/completions":
+            self.generations.append(json.loads(request.content))
+            assert "authorization" not in request.headers  # the token stays with the proxy
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [{"message": {"content": "pong"}}],
+                    "timings": {
+                        "cache_n": 0,
+                        "prompt_n": 100,
+                        "prompt_ms": 250.0,
+                        "predicted_n": 40,
+                        "predicted_ms": 1000.0,
+                    },
+                },
+            )
+        return httpx.Response(200, json={"path": path})
+
+
+class FakeHub:
+    """A repo with files whose sha256 the tree API reports."""
+
+    def __init__(self, files: dict[str, bytes], commit: str = "c0ffee") -> None:
+        self.files = files
+        self.commit = commit
+        self.downloads = 0
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if "/revision/" in path:
+            return httpx.Response(200, json={"sha": self.commit})
+        if "/tree/" in path:
+            folder = path.split(f"/tree/{self.commit}", 1)[1].strip("/")
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "type": "file",
+                        "path": p,
+                        "size": len(b),
+                        "lfs": {"oid": hashlib.sha256(b).hexdigest()},
+                    }
+                    for p, b in self.files.items()
+                    if (p.rsplit("/", 1)[0] if "/" in p else "") == folder
+                ],
+            )
+        if "/resolve/" in path:
+            self.downloads += 1
+            name = path.split(f"/resolve/{self.commit}/", 1)[1]
+            data = self.files[name]
+            start = int(request.headers.get("range", "bytes=0-")[6:].split("-")[0])
+            return httpx.Response(206 if start else 200, content=data[start:])
+        return httpx.Response(404)

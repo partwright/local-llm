@@ -2,20 +2,19 @@
 # Loopback only: other machines reach it through `tailscale serve`, never the LAN directly.
 host = "127.0.0.1"
 port = 11434
-# SSD budget for saved conversation states (about 3 GB each at 128k); oldest go first.
-slot_cache_gb = 40
 
-[model]
-upstream = "http://127.0.0.1:11435"
-# What the first request loads: q4 (Q4 weights, engram on the GPU) or q8 (needs ENGRAM=cpu).
-quant = "q4"
+[server]
+# llama-server's own port, behind the proxy.
+port = 11435
+# Model the first request loads when nothing is loaded; a name in the model registry.
+default_model = "qwen4-q4"
 # Concurrent generations; each slot splits the GPU's decode, see the README.
 slots = 2
+# Context per slot in tokens; agent prompts reach 100k+.
+ctx_per_slot = 131072
+# KV cache type: q8_0 halves f16's memory, which is what lets 2 x 128k fit beside the weights.
+kv_type = "q8_0"
 # Weights leave memory after this long with no request in flight; 0 keeps them loaded.
 idle_unload_minutes = 15
-
-[model.env]
-# Passed to serve.sh: reasoning effort (xhigh, high, low, off), context per slot, KV type.
-EFFORT = "high"
-PER_SLOT = 131072
-KV_TYPE = "q8_0"
+# SSD budget for saved conversation states (about 3 GB each at 128k); oldest go first.
+slot_cache_gb = 40

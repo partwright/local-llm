@@ -20,10 +20,9 @@ def make(
         return True
 
     sup = Supervisor(
-        command=lambda quant: command,
+        command=lambda model: command,
         healthy=healthy,
         idle_s=idle_s,
-        env={},
         log_path=tmp_path / "serve.out",
         on_stop=lambda: stops.append(1),
     )
@@ -35,7 +34,7 @@ def test_first_request_loads(tmp_path: Path) -> None:
         sup, _ = make(tmp_path, idle_s=60)
         assert not sup.loaded()
         await sup.begin("q4")
-        assert sup.loaded() and sup.quant == "q4"
+        assert sup.loaded() and sup.model == "q4"
         await sup.end()
         await sup.unload()
 
@@ -90,10 +89,9 @@ def test_a_crashing_server_is_a_load_error(tmp_path: Path) -> None:
             return False
 
         sup = Supervisor(
-            command=lambda quant: [sys.executable, "-c", "raise SystemExit(3)"],
+            command=lambda model: [sys.executable, "-c", "raise SystemExit(3)"],
             healthy=never,
             idle_s=60,
-            env={},
             log_path=tmp_path / "serve.out",
             on_stop=lambda: stops.append(1),
         )

@@ -1,8 +1,8 @@
-"""The HTTP surface against a fake llama-server: public index, token rule, slot-pinned turns,
-admin endpoints."""
+"""The HTTP surface against fake llama-server and Hugging Face: public index, token rule,
+model add and delete, storage and cache, slot-pinned turns and their speed."""
 
-import json
-import sys
+import time
+from collections.abc import Iterator
 from pathlib import Path
 
 import httpx
@@ -10,113 +10,133 @@ import pytest
 from fastapi.testclient import TestClient
 
 from local_llm.app import create_app
-from local_llm.config import Config
+from tests.fakes import SLEEPER, FakeHub, FakeLlama, config
 
 REMOTE = {"X-Forwarded-For": "100.64.0.7"}
-
-
-class FakeLlama:
-    """Records what the proxy asks of llama-server."""
-
-    def __init__(self) -> None:
-        self.calls: list[tuple[str, str]] = []
-        self.generations: list[dict] = []
-
-    def __call__(self, request: httpx.Request) -> httpx.Response:
-        path = request.url.path
-        if path == "/health":
-            return httpx.Response(200, json={"status": "ok"})
-        if path.startswith("/slots/"):
-            action = request.url.params["action"]
-            self.calls.append((path, action))
-            return httpx.Response(200, json={"n_saved": 7, "n_restored": 7})
-        if path == "/v1/chat/completions":
-            body = json.loads(request.content)
-            self.generations.append(body)
-            assert "authorization" not in request.headers  # the token stays with the proxy
-            return httpx.Response(200, json={"choices": [{"message": {"content": "pong"}}]})
-        return httpx.Response(200, json={"path": path})
+FILES = {"q4/tiny.gguf": b"w" * 64, "engram.gguf_file": b"e" * 16}
 
 
 @pytest.fixture
-def setup(tmp_path: Path) -> tuple[TestClient, FakeLlama, str]:
-    (tmp_path / ".cache" / "models" / "m").mkdir(parents=True)
-    (tmp_path / ".cache" / "models" / "m" / "w.gguf").write_bytes(b"x" * 5)
-    (tmp_path / ".cache" / "slots").mkdir()
-    cfg = Config(
-        root=tmp_path,
-        host="127.0.0.1",
-        port=0,
-        slot_cache_gb=1,
-        upstream="http://llama",
-        quant="q4",
-        slots=2,
-        idle_unload_s=900,
-        env={},
-    )
+def env(tmp_path: Path) -> Iterator[tuple[TestClient, FakeLlama, str, Path]]:
     fake = FakeLlama()
     app = create_app(
-        cfg,
+        config(tmp_path),
         transport=httpx.MockTransport(fake),
-        command=lambda quant: [sys.executable, "-c", "import time; time.sleep(3600)"],
+        hub_transport=httpx.MockTransport(FakeHub(FILES)),
+        command=lambda entry: SLEEPER,
     )
     with TestClient(app) as client:
-        yield client, fake, (tmp_path / ".cache" / "token").read_text().strip()
+        token = (tmp_path / ".cache" / "token").read_text().strip()
+        yield client, fake, token, tmp_path
 
 
-def test_index_is_public_and_lists_every_route(setup) -> None:
-    client, _, _ = setup
+def add_tiny(client: TestClient) -> None:
+    r = client.post(
+        "/admin/models",
+        json={
+            "name": "tiny",
+            "repo": "org/Repo-GGUF",
+            "model": "q4/tiny.gguf",
+            "shard": "engram.gguf_file",
+            "args": ["--temp", "1.0"],
+        },
+    )
+    assert r.status_code == 202, r.text
+    for _ in range(100):
+        if client.get("/admin/models/tiny").json()["download"]["state"] == "ready":
+            return
+        time.sleep(0.02)
+    raise AssertionError("download never finished")
+
+
+def test_index_is_public_and_lists_every_route(env) -> None:
+    client, _, _, _ = env
     r = client.get("/", headers=REMOTE)
     assert r.status_code == 200
     listed = {(e["method"], e["path"]): e["token"] for e in r.json()["endpoints"]}
-    assert listed[("GET", "/")] is False
-    assert listed[("GET", "/health")] is False
-    assert listed[("GET", "/admin/models")] is True
-    assert listed[("POST", "/v1/messages")] is True
-    assert client.get("/openapi.json", headers=REMOTE).status_code == 200
+    assert listed[("GET", "/")] is False and listed[("GET", "/health")] is False
+    for route in [
+        ("GET", "/admin/models"),
+        ("POST", "/admin/models"),
+        ("DELETE", "/admin/models/{name}"),
+        ("GET", "/admin/storage"),
+        ("DELETE", "/admin/cache"),
+        ("GET", "/admin/speed"),
+        ("POST", "/v1/messages"),
+    ]:
+        assert listed[route] is True, route
 
 
-def test_remote_needs_the_token_local_does_not(setup) -> None:
-    client, _, token = setup
+def test_remote_needs_the_token_local_does_not(env) -> None:
+    client, _, token, _ = env
     assert client.get("/admin/status", headers=REMOTE).status_code == 401
-    bad = {**REMOTE, "Authorization": "Bearer nope"}
-    assert client.get("/admin/status", headers=bad).status_code == 401
-    good = {**REMOTE, "x-api-key": token}
-    assert client.get("/admin/status", headers=good).status_code == 200
+    assert client.get("/admin/status", headers={**REMOTE, "x-api-key": "nope"}).status_code == 401
+    assert client.get("/admin/status", headers={**REMOTE, "x-api-key": token}).status_code == 200
     assert client.get("/admin/status").status_code == 200
 
 
-def test_health_never_loads(setup) -> None:
-    client, _, _ = setup
-    assert client.get("/health").json() == {"status": "ok", "loaded": False}
+def test_add_download_storage_and_delete(env) -> None:
+    client, _, _, root = env
+    add_tiny(client)
+    model = client.get("/admin/models").json()[0]
+    assert model["revision"] == "c0ffee" and model["download"]["total_bytes"] == 80
+    assert (root / ".cache" / "models" / "Repo-GGUF" / "q4" / "tiny.gguf").exists()
+    assert client.post("/admin/models", json={**model, "model": "q4/tiny.gguf"}).status_code == 409
+    usage = client.get("/admin/storage").json()
+    assert usage["models"] == [{"name": "tiny", "bytes_on_disk": 80, "shared_bytes": 0}]
+    assert client.delete("/admin/models/tiny").json() == {"freed_bytes": 80}
+    assert client.get("/admin/models").json() == []
+    assert client.delete("/admin/models/tiny").status_code == 404
 
 
-def test_turn_loads_pins_a_slot_and_saves(setup) -> None:
-    client, fake, token = setup
-    body = {"model": "m", "messages": [{"role": "user", "content": "hi"}]}
+def test_unknown_file_is_refused(env) -> None:
+    client, _, _, _ = env
+    r = client.post(
+        "/admin/models", json={"name": "x", "repo": "org/Repo-GGUF", "model": "nope.gguf"}
+    )
+    assert r.status_code == 422
+
+
+def test_loading_needs_a_downloaded_model(env) -> None:
+    client, _, _, _ = env
+    assert client.post("/admin/load", json={"model": "tiny"}).status_code == 503
+
+
+def test_turn_pins_a_slot_saves_and_records_speed(env) -> None:
+    client, fake, token, _ = env
+    add_tiny(client)
+    body = {"model": "tiny", "messages": [{"role": "user", "content": "hi"}]}
     headers = {**REMOTE, "Authorization": f"Bearer {token}"}
     r = client.post("/v1/chat/completions", json=body, headers=headers)
     assert r.status_code == 200 and r.json()["choices"][0]["message"]["content"] == "pong"
     assert fake.generations[0]["id_slot"] == 0
     assert fake.calls == [("/slots/0", "erase"), ("/slots/0", "save")]
     status = client.get("/admin/status").json()
-    assert status["loaded"] and status["inflight"] == 0
+    assert status["model"] == "tiny" and status["inflight"] == 0
 
     fake.calls.clear()  # the next turn of the same conversation finds its slot current
     client.post("/v1/chat/completions", json=body)
     assert fake.calls == [("/slots/0", "save")]
 
+    (group,) = client.get("/admin/speed").json()
+    assert group["model"] == "tiny" and group["turns"] == 2 and group["streams"] == 1
+    assert group["decode_tokens_per_s"] == 40.0 and group["prompt_tokens_per_s"] == 400.0
+    assert group["server"]["args"] == ["--temp", "1.0"]
 
-def test_models_and_unload(setup) -> None:
-    client, _, _ = setup
-    assert client.get("/admin/models").json() == {
-        "models": [{"path": "m/w.gguf", "bytes": 5, "loaded": False}]
-    }
-    client.post("/admin/load", json={})
-    assert client.get("/admin/status").json()["loaded"]
+
+def test_loaded_model_cannot_be_deleted_and_cache_clears(env) -> None:
+    client, _, _, root = env
+    add_tiny(client)
+    client.post("/admin/load", json={"model": "tiny"})
+    assert client.delete("/admin/models/tiny").status_code == 409
+    slots = root / ".cache" / "slots"
+    (slots / "x.bin").write_bytes(b"s" * 9)
+    assert client.get("/admin/storage").json()["cache"]["slot_bytes"] == 9
+    assert client.delete("/admin/cache").json() == {"freed_bytes": 9}
     assert client.post("/admin/unload").json()["loaded"] is False
 
 
-def test_other_paths_pass_through(setup) -> None:
-    client, _, _ = setup
+def test_other_paths_pass_through(env) -> None:
+    client, _, _, _ = env
+    add_tiny(client)
     assert client.get("/v1/models").json() == {"path": "/v1/models"}

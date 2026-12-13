@@ -12,29 +12,35 @@ class Config:
     root: Path
     host: str
     port: int
-    slot_cache_gb: float
-    upstream: str
-    quant: str
+    server_port: int
+    default_model: str
     slots: int
+    ctx_per_slot: int
+    kv_type: str
     idle_unload_s: float
-    env: dict[str, str]
+    slot_cache_gb: float
 
     @property
     def cache(self) -> Path:
         return self.root / ".cache"
 
+    @property
+    def upstream(self) -> str:
+        return f"http://127.0.0.1:{self.server_port}"
+
     @staticmethod
     def load(path: Path) -> Config:
         raw = tomllib.loads(path.read_text())
-        proxy, model = raw["proxy"], raw["model"]
+        proxy, server = raw["proxy"], raw["server"]
         return Config(
             root=path.resolve().parent,
             host=proxy["host"],
             port=proxy["port"],
-            slot_cache_gb=proxy["slot_cache_gb"],
-            upstream=model["upstream"],
-            quant=model["quant"],
-            slots=model["slots"],
-            idle_unload_s=model["idle_unload_minutes"] * 60,
-            env={k: str(v) for k, v in model.get("env", {}).items()},
+            server_port=server["port"],
+            default_model=server["default_model"],
+            slots=server["slots"],
+            ctx_per_slot=server["ctx_per_slot"],
+            kv_type=server["kv_type"],
+            idle_unload_s=server["idle_unload_minutes"] * 60,
+            slot_cache_gb=server["slot_cache_gb"],
         )

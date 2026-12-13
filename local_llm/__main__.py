@@ -17,6 +17,7 @@ def main() -> None:
     p.add_argument("--config", type=Path, default=ROOT / "config.toml")
     args = p.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per upstream call otherwise
     cfg = Config.load(args.config)
     uvicorn.run(
         create_app(cfg),

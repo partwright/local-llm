@@ -4,6 +4,7 @@ route table that serves requests, so it cannot drift from them."""
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Any
@@ -11,15 +12,21 @@ from typing import Any
 import httpx
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .auth import TokenGuard, load_or_create_token
 from .config import Config
+from .downloads import Downloads, Progress
+from .hub import Hub, HubError
+from .launch import argv, server_params
+from .meter import Timing
+from .registry import ModelEntry, Registry, RegistryError
 from .slots import SlotQueue, SlotStore
+from .speed import Group, Sample, SpeedLog
+from .storage import Storage, Usage
 from .supervisor import BusyError, LoadError, Status, Supervisor
 from .turns import Turns
 from .upstream import LlamaClient, Reply
-from .weights import WeightFile, list_weights
 
 PUBLIC = "public"  # the tag that exempts a route from the token
 GENERATION_PATHS = {
@@ -34,13 +41,25 @@ TOKEN_RULE = (
     "`Authorization: Bearer <token>` or `x-api-key: <token>`; callers on this machine need none."
 )
 DESCRIPTION = (
-    "Qwen4 on llama-server behind a slot proxy: each conversation's state is saved to SSD "
+    "GGUF models on llama-server behind a slot proxy: each conversation's state is saved to SSD "
     "between turns, the weights load on the first request and unload after the idle time."
 )
 
 
+class AddModel(BaseModel):
+    name: str = Field(description="Registry name, used by /admin/load and as the model alias")
+    repo: str = Field(description="Hugging Face repo id, such as unsloth/Qwen4-35B-A3B-GGUF")
+    revision: str = Field("main", description="Branch, tag or commit; pinned to its commit")
+    model: str = Field(description="Path of the first GGUF file in the repo")
+    shard: str | None = Field(None, description="A tensor file loaded beside it (--shard)")
+    extra_files: list[str] = Field(
+        default_factory=list, description="Further split parts the model file names"
+    )
+    args: list[str] = Field(default_factory=list, description="Extra llama-server flags")
+
+
 class LoadRequest(BaseModel):
-    quant: str | None = None  # serve.sh's choice: q4 or q8; config.toml's quant when absent
+    model: str | None = None  # config.toml's default_model when absent
 
 
 class Health(BaseModel):
@@ -65,8 +84,19 @@ class Index(BaseModel):
     docs: str
 
 
-class Models(BaseModel):
-    models: list[WeightFile]
+class ModelView(BaseModel):
+    name: str
+    repo: str
+    revision: str
+    model: str
+    shard: str | None
+    args: list[str]
+    loaded: bool
+    download: Progress
+
+
+class Freed(BaseModel):
+    freed_bytes: int
 
 
 def describe(app: FastAPI) -> Index:
@@ -94,27 +124,53 @@ def describe(app: FastAPI) -> Index:
 def create_app(
     cfg: Config,
     transport: httpx.AsyncBaseTransport | None = None,
-    command: Callable[[str], list[str]] | None = None,
+    hub_transport: httpx.AsyncBaseTransport | None = None,
+    command: Callable[[ModelEntry], list[str]] | None = None,
     reap_every_s: float = 30.0,
 ) -> FastAPI:
-    """`transport` and `command` stand in for llama-server in tests."""
+    """The transports and `command` (argv for a model) stand in for llama-server and Hugging
+    Face in tests."""
+    registry = Registry(cfg.cache / "models.json")
+    storage = Storage(cfg.cache)
+    hub = Hub(hub_transport)
+    downloads = Downloads(hub, registry, storage.models_root)
+    speed = SpeedLog(cfg.cache / "speed.jsonl")
     client = LlamaClient(cfg.upstream, cfg.cache / "logs", transport)
     slots = SlotQueue(cfg.slots)
-    store = SlotStore(cfg.cache / "slots", int(cfg.slot_cache_gb * 2**30))
+    storage.slots_dir.mkdir(parents=True, exist_ok=True)  # llama-server will not create it
+    store = SlotStore(storage.slots_dir, int(cfg.slot_cache_gb * 2**30))
+    build = command or (lambda entry: argv(cfg, entry))
+
+    def ready_entry(name: str) -> ModelEntry:
+        entry = registry.get(name)
+        if not entry.ready:
+            raise RegistryError(f"model {name!r} is not downloaded")
+        return entry
+
     supervisor = Supervisor(
-        command=command or (lambda quant: [str(cfg.root / "serve.sh"), quant, str(cfg.slots)]),
+        command=lambda name: build(ready_entry(name)),
         healthy=client.healthy,
         idle_s=cfg.idle_unload_s,
-        env=cfg.env,
         log_path=cfg.cache / "logs" / "serve.out",
         on_stop=slots.forget,
     )
-    turns = Turns(client, slots, store)
+
+    def record(endpoint: str, streams: int, timing: Timing) -> None:
+        name = supervisor.model
+        if name is None:
+            return
+        params = server_params(cfg, registry.get(name))
+        speed.append(Sample(time.time(), name, params, endpoint, streams, timing))
+
+    turns = Turns(client, slots, store, record)
     guard = Depends(TokenGuard(load_or_create_token(cfg.cache / "token")))
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         reaper = asyncio.create_task(supervisor.run_reaper(reap_every_s))
+        for entry in registry.all():  # a restart cut these downloads short; resume them
+            if not entry.ready:
+                downloads.start(entry)
         try:
             yield
         finally:
@@ -123,13 +179,14 @@ def create_app(
                 force=True
             )  # never leave the weights resident behind a dead proxy
             await client.aclose()
+            await hub.aclose()
 
     app = FastAPI(title="local-llm", description=DESCRIPTION, lifespan=lifespan)
 
     async def claimed(make_reply: Callable[[], Awaitable[Reply]]) -> StreamingResponse:
         """Run one request against llama-server, loading it first if it is unloaded."""
         try:
-            await supervisor.begin(cfg.quant)
+            await supervisor.begin(cfg.default_model)
         except LoadError as e:
             raise HTTPException(status_code=503, detail=str(e)) from e
         try:
@@ -147,37 +204,98 @@ def create_app(
 
         return StreamingResponse(body(), status_code=reply.status, headers=reply.headers)
 
+    def view(entry: ModelEntry) -> ModelView:
+        return ModelView(
+            name=entry.name,
+            repo=entry.repo,
+            revision=entry.revision,
+            model=entry.model,
+            shard=entry.shard,
+            args=entry.args,
+            loaded=supervisor.loaded() and supervisor.model == entry.name,
+            download=downloads.progress(entry),
+        )
+
     public = APIRouter(tags=[PUBLIC])
 
     @public.get("/", summary="This list of endpoints and the token rule")
     async def index(request: Request) -> Index:
         return describe(request.app)
 
-    @public.get("/health", summary="The proxy is up; never loads the model")
+    @public.get("/health", summary="The proxy is up; never loads a model")
     async def health() -> Health:
         return Health(status="ok", loaded=supervisor.loaded())
 
     admin = APIRouter(prefix="/admin", tags=["admin"], dependencies=[guard])
 
-    @admin.get("/status", summary="Loaded or not, requests in flight, seconds until unload")
+    @admin.get("/status", summary="Loaded model, requests in flight, seconds until unload")
     async def status() -> Status:
         return supervisor.status()
 
-    @admin.get("/models", summary="Weight files on disk, their sizes, which ones are loaded")
-    async def models() -> Models:
-        return Models(models=list_weights(cfg.cache / "models", await supervisor.files_in_use()))
+    @admin.get("/models", summary="Registered models, download progress, which one is loaded")
+    async def list_models() -> list[ModelView]:
+        return [view(e) for e in registry.all()]
 
-    @admin.post("/load", summary="Load the weights now, or switch quant; 409 while busy")
+    @admin.post("/models", status_code=202, summary="Register a model and download it")
+    async def add_model(req: AddModel) -> ModelView:
+        try:
+            commit = await hub.commit(req.repo, req.revision)
+            paths = [req.model, *([req.shard] if req.shard else []), *req.extra_files]
+            files = await hub.describe(req.repo, commit, paths)
+            entry = ModelEntry(req.name, req.repo, commit, req.model, req.shard, req.args, files)
+            await registry.add(entry)
+        except RegistryError as e:
+            raise HTTPException(status_code=409, detail=str(e)) from e
+        except HubError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from e
+        downloads.start(entry)
+        return view(entry)
+
+    @admin.get("/models/{name}", summary="One model, with its download progress")
+    async def get_model(name: str) -> ModelView:
+        try:
+            return view(registry.get(name))
+        except RegistryError as e:
+            raise HTTPException(status_code=404, detail=str(e)) from e
+
+    @admin.delete("/models/{name}", summary="Unregister a model and delete the files only it uses")
+    async def delete_model(name: str) -> Freed:
+        if supervisor.loaded() and supervisor.model == name:
+            raise HTTPException(status_code=409, detail=f"{name} is loaded; unload it first")
+        try:
+            await downloads.cancel(name)
+            entry = await registry.remove(name)
+        except RegistryError as e:
+            raise HTTPException(status_code=404, detail=str(e)) from e
+        freed = await asyncio.to_thread(storage.remove_model_files, entry, registry.all())
+        return Freed(freed_bytes=freed)
+
+    @admin.get("/storage", summary="Disk taken per model, by unclaimed files and by the cache")
+    async def get_storage() -> Usage:
+        return await asyncio.to_thread(storage.usage, registry.all())
+
+    @admin.delete("/cache", summary="Delete saved conversation states; 409 while busy")
+    async def clear_cache() -> Freed:
+        if supervisor.inflight:
+            raise HTTPException(status_code=409, detail="requests in flight")
+        slots.forget()
+        return Freed(freed_bytes=await asyncio.to_thread(storage.clear_slots))
+
+    @admin.get("/speed", summary="Prefill and decode tokens/s by model, parameters, load, context")
+    async def get_speed(model: str | None = None) -> list[Group]:
+        return await asyncio.to_thread(speed.summary, model)
+
+    @admin.post("/load", summary="Load a model now, or switch to another; 409 while busy")
     async def load(req: LoadRequest | None = None) -> Status:
         try:
-            await supervisor.load((req.quant if req else None) or cfg.quant)
+            await supervisor.load((req.model if req else None) or cfg.default_model)
         except BusyError as e:
             raise HTTPException(status_code=409, detail=str(e)) from e
         except LoadError as e:
             raise HTTPException(status_code=503, detail=str(e)) from e
         return supervisor.status()
 
-    @admin.post("/unload", summary="Free the weights' memory now; 409 while busy")
+    @admin.post("/unload", summary="Free the loaded model's memory now; 409 while busy")
     async def unload() -> Status:
         try:
             await supervisor.unload()

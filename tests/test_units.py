@@ -1,4 +1,4 @@
-"""Pure parts: conversation key, Responses reshaping, token rules, slot queue and store, weights."""
+"""Pure parts: conversation key, Responses reshaping, token rules, slot queue and store."""
 
 import asyncio
 import os
@@ -8,7 +8,6 @@ from pathlib import Path
 from local_llm.auth import is_remote, presented_token
 from local_llm.conversation import conversation_key, normalize_responses_input
 from local_llm.slots import SlotQueue, SlotStore
-from local_llm.weights import list_weights
 
 
 def test_conversation_key_ignores_later_turns() -> None:
@@ -92,15 +91,3 @@ def test_store_evicts_oldest_past_cap(tmp_path: Path) -> None:
         os.utime(tmp_path / name, (time.time() + i, time.time() + i))
     SlotStore(tmp_path, cap_bytes=20).evict()
     assert sorted(p.name for p in tmp_path.iterdir()) == ["mid.bin", "new.bin"]
-
-
-def test_weights_listed_with_sizes(tmp_path: Path) -> None:
-    (tmp_path / "m" / "q4").mkdir(parents=True)
-    (tmp_path / "m" / "q4" / "a.gguf").write_bytes(b"x" * 10)
-    (tmp_path / "m" / "e.gguf_file").write_bytes(b"x" * 3)
-    (tmp_path / "m" / "README.md").write_text("not weights")
-    got = list_weights(tmp_path, {(tmp_path / "m" / "q4" / "a.gguf").resolve()})
-    assert got == [
-        {"path": "m/e.gguf_file", "bytes": 3, "loaded": False},
-        {"path": "m/q4/a.gguf", "bytes": 10, "loaded": True},
-    ]

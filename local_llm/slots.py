@@ -16,6 +16,7 @@ class SlotQueue:
     state is then current and needs no restore."""
 
     def __init__(self, n: int) -> None:
+        self._n = n
         self._free = list(range(n))
         self._latest: dict[str, int] = {}  # conversation -> the slot holding its newest state
         self._cond = asyncio.Condition()
@@ -38,6 +39,10 @@ class SlotQueue:
         async with self._cond:
             self._free.append(slot)
             self._cond.notify()
+
+    @property
+    def busy(self) -> int:
+        return self._n - len(self._free)
 
     def forget(self) -> None:
         """A stopped server holds no state: every next turn restores from its file."""
