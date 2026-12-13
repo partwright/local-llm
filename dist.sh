@@ -1,12 +1,82 @@
 #!/usr/bin/env bash
-# The build: the server installs in place (install.sh), so the docs are the deliverable.
+# The build: LocalLLM.app holding Python, the locked dependencies, the proxy and a pinned
+# llama-server, so a Mac needs nothing but Tailscale; and the docs. Built for arm64 macOS only.
 set -euo pipefail
 cd "$(dirname "$0")"
 OUT="${LAB_DIST:-$(git rev-parse --show-toplevel)/dist/$(basename "$PWD")}"
 mkdir -p "$OUT"
 
-rm -rf "$OUT/docs"
-cp -R docs "$OUT/docs"
-cp CLAUDE.md "$OUT/CLAUDE.md"
+# The build every number in docs/README.md was measured on.
+LLAMA_BUILD=b12977
+PYTHON=3.13
+cache=$PWD/.cache/build
 
-echo "local-llm: shipped docs/ and CLAUDE.md to $OUT"
+command -v uv >/dev/null || { echo "uv not installed"; exit 77; }
+[ "$(uname -sm)" = "Darwin arm64" ] || { echo "builds on arm64 macOS only"; exit 77; }
+
+app=$OUT/LocalLLM.app
+res=$app/Contents/Resources
+rm -rf "$app" "$OUT/docs"
+mkdir -p "$app/Contents/MacOS" "$res/app/llama" "$cache"
+
+# llama.cpp's own release: dylibs found through @loader_path, so it runs from any folder
+tarball=$cache/llama-$LLAMA_BUILD-bin-macos-arm64.tar.gz
+if [ ! -f "$tarball" ]; then
+  curl -fsSL -o "$tarball.part" \
+    "https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA_BUILD/$(basename "$tarball")"
+  mv "$tarball.part" "$tarball"
+fi
+unpacked=$cache/llama-$LLAMA_BUILD
+rm -rf "$unpacked" && mkdir -p "$unpacked"
+tar -xzf "$tarball" -C "$unpacked" --strip-components 1
+cp "$unpacked/llama-server" "$unpacked/LICENSE" "$res/app/llama/"
+cp -P "$unpacked"/lib*.dylib "$res/app/llama/"
+
+# uv's standalone CPython is relocatable; the GUI and test parts of the stdlib go
+uv python install --quiet "$PYTHON"
+base=$(dirname "$(dirname "$(realpath "$(uv python find --no-project --managed-python "$PYTHON")")")")
+cp -R "$base" "$res/python"
+stdlib=$(echo "$res"/python/lib/python3.*)
+rm -rf "$stdlib"/{test,idlelib,tkinter,turtledemo,ensurepip} "$stdlib"/lib-dynload/_tkinter* \
+  "$res"/python/lib/{libtcl,libtk}* "$res"/python/lib/{tcl,tk}* "$res/python/include" "$res/python/share"
+
+uv export --quiet --frozen --no-dev --no-hashes --no-emit-project -o "$cache/requirements.txt"
+uv pip install --quiet --python "$res/python/bin/python3" --target "$res/app/site" \
+  -r "$cache/requirements.txt"
+rsync -a --exclude __pycache__ local_llm "$res/app/"
+cp config.toml "$res/app/"
+cp install.sh "$res/"
+cp assets/LocalLLM.icns "$res/"  # drawn by tools/icon.py
+# compiled here: the proxy must not write into its own bundle at runtime
+"$res/python/bin/python3" -m compileall -q "$res/app" >/dev/null
+
+version=$(awk -F'"' '/^version/ {print $2; exit}' pyproject.toml)
+commit=$(git rev-parse --short HEAD)$(git diff --quiet HEAD -- . || echo "-dirty")
+cat > "$app/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>LocalLLM</string>
+  <key>CFBundleDisplayName</key><string>LocalLLM</string>
+  <key>CFBundleIdentifier</key><string>dev.partwright.local-llm</string>
+  <key>CFBundleExecutable</key><string>local-llm</string>
+  <key>CFBundleIconFile</key><string>LocalLLM</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>$version</string>
+  <key>CFBundleVersion</key><string>$commit llama.cpp $LLAMA_BUILD</string>
+  <key>LSUIElement</key><true/>
+</dict>
+</plist>
+EOF
+cat > "$app/Contents/MacOS/local-llm" <<'EOF'
+#!/bin/sh
+res=$(cd "$(dirname "$0")/../Resources" && pwd -P)
+export PYTHONPATH="$res/app:$res/app/site" PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1
+# exec keeps one pid, so launchd's KeepAlive and process-group kill still see the proxy
+exec "$res/python/bin/python3" -m local_llm "$@"
+EOF
+chmod +x "$app/Contents/MacOS/local-llm"
+
+cp -R docs "$OUT/docs"
+echo "local-llm: $(du -sh "$app" | cut -f1) LocalLLM.app ($commit, llama.cpp $LLAMA_BUILD) and docs/ in $OUT"

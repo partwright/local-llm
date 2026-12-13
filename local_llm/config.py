@@ -2,14 +2,24 @@
 
 from __future__ import annotations
 
+import os
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+OVERRIDE = "config.toml"  # in the state directory; its keys win over the defaults
+
+
+def default_state() -> Path:
+    """The lab's per-project config path, so a redeploy of the app never touches the state."""
+    base = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
+    return Path(base) / "partlab" / "local-llm"
+
 
 @dataclass(frozen=True)
 class Config:
-    root: Path
+    state: Path
+    llama_server: str
     host: str
     port: int
     server_port: int
@@ -21,19 +31,20 @@ class Config:
     slot_cache_gb: float
 
     @property
-    def cache(self) -> Path:
-        return self.root / ".cache"
-
-    @property
     def upstream(self) -> str:
         return f"http://127.0.0.1:{self.server_port}"
 
     @staticmethod
-    def load(path: Path) -> Config:
-        raw = tomllib.loads(path.read_text())
+    def load(defaults: Path, state: Path, llama_server: str) -> Config:
+        raw = tomllib.loads(defaults.read_text())
+        override = state / OVERRIDE
+        if override.exists():
+            for table, values in tomllib.loads(override.read_text()).items():
+                raw.setdefault(table, {}).update(values)
         proxy, server = raw["proxy"], raw["server"]
         return Config(
-            root=path.resolve().parent,
+            state=state,
+            llama_server=llama_server,
             host=proxy["host"],
             port=proxy["port"],
             server_port=server["port"],

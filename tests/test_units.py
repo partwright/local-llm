@@ -1,4 +1,4 @@
-"""Pure parts: conversation key, Responses reshaping, token rules, slot queue and store."""
+"""Pure parts: conversation key, Responses reshaping, token rules, slot queue and store, config."""
 
 import asyncio
 import os
@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 
 from local_llm.auth import is_remote, presented_token
+from local_llm.config import Config
 from local_llm.conversation import conversation_key, normalize_responses_input
 from local_llm.slots import SlotQueue, SlotStore
 
@@ -91,3 +92,11 @@ def test_store_evicts_oldest_past_cap(tmp_path: Path) -> None:
         os.utime(tmp_path / name, (time.time() + i, time.time() + i))
     SlotStore(tmp_path, cap_bytes=20).evict()
     assert sorted(p.name for p in tmp_path.iterdir()) == ["mid.bin", "new.bin"]
+
+
+def test_state_config_overrides_defaults_key_by_key(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parent.parent
+    (tmp_path / "config.toml").write_text("[server]\nslots = 3\n")
+    cfg = Config.load(root / "config.toml", tmp_path, "llama-server")
+    assert cfg.slots == 3 and cfg.ctx_per_slot == 131072 and cfg.port == 11434
+    assert cfg.state == tmp_path

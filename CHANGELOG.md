@@ -11,5 +11,7 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
   returning agent skips the prefill.
 - Models, storage and speed through the admin API: pinned Hugging Face revisions, sha256-checked
   downloads, per-group token and time sums.
-- Starts at login as LocalLLM.app; tailnet callers need the token.
-- Not yet: nothing ships beyond the docs; the relay needs a live kubectl login.
+- Ships as one self-contained LocalLLM.app (Python, packages, llama.cpp b12977) with
+  `partlab deploy local-llm:work`; state stays in `~/.config/partlab/local-llm/`.
+- Starts at login; tailnet callers need the token.
+- Not yet: the relay needs a live kubectl login.

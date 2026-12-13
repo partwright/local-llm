@@ -13,7 +13,8 @@ SLEEPER = ["python3", "-c", "import time; time.sleep(3600)"]
 
 def config(root: Path, idle_s: float = 900) -> Config:
     return Config(
-        root=root,
+        state=root / ".cache",
+        llama_server="llama-server",
         host="127.0.0.1",
         port=0,
         server_port=1,

@@ -24,10 +24,10 @@ def server_params(cfg: Config, entry: ModelEntry) -> ServerParams:
 
 
 def argv(cfg: Config, entry: ModelEntry) -> list[str]:
-    folder = entry.folder(cfg.cache / "models")
+    folder = entry.folder(cfg.state / "models")
     shard = ["--shard", str(folder / entry.shard)] if entry.shard else []
     return [
-        "llama-server",
+        cfg.llama_server,
         "--model", str(folder / entry.model),
         *shard,
         "--alias", entry.name,
@@ -40,9 +40,9 @@ def argv(cfg: Config, entry: ModelEntry) -> list[str]:
         "--cache-ram", "0",
         "--cache-type-k", cfg.kv_type,
         "--cache-type-v", cfg.kv_type,
-        "--slot-save-path", str(cfg.cache / "slots"),
+        "--slot-save-path", str(cfg.state / "slots"),
         "--load-mode", "mmap",
         "--metrics",
-        "--log-file", str(cfg.cache / "logs" / "server.log"),
+        "--log-file", str(cfg.state / "logs" / "server.log"),
         *entry.args,
     ]  # fmt: skip

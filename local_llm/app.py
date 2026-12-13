@@ -36,7 +36,7 @@ GENERATION_PATHS = {
     "/v1/messages": "Anthropic Messages",
 }
 TOKEN_RULE = (
-    "Callers through tailscale serve send the token from .cache/token as "
+    "Callers through tailscale serve send the token from ~/.config/partlab/local-llm/token as "
     "`Authorization: Bearer <token>` or `x-api-key: <token>`; callers on this machine need none."
 )
 DESCRIPTION = (
@@ -129,12 +129,12 @@ def create_app(
 ) -> FastAPI:
     """The transports and `command` (argv for a model) stand in for llama-server and Hugging
     Face in tests."""
-    registry = Registry(cfg.cache / "models.json")
-    storage = Storage(cfg.cache)
+    registry = Registry(cfg.state / "models.json")
+    storage = Storage(cfg.state)
     hub = Hub(hub_transport)
     downloads = Downloads(hub, registry, storage.models_root)
-    speed = SpeedStats(cfg.cache / "speed.json")
-    client = LlamaClient(cfg.upstream, cfg.cache / "logs", transport)
+    speed = SpeedStats(cfg.state / "speed.json")
+    client = LlamaClient(cfg.upstream, cfg.state / "logs", transport)
     slots = SlotQueue(cfg.slots)
     storage.slots_dir.mkdir(parents=True, exist_ok=True)  # llama-server will not create it
     store = SlotStore(storage.slots_dir, int(cfg.slot_cache_gb * 2**30))
@@ -150,7 +150,7 @@ def create_app(
         command=lambda name: build(ready_entry(name)),
         healthy=client.healthy,
         idle_s=cfg.idle_unload_s,
-        log_path=cfg.cache / "logs" / "serve.out",
+        log_path=cfg.state / "logs" / "serve.out",
         on_stop=slots.forget,
     )
 
@@ -162,7 +162,7 @@ def create_app(
         speed.record(name, params, streams, timing)
 
     turns = Turns(client, slots, store, record)
-    guard = Depends(TokenGuard(load_or_create_token(cfg.cache / "token")))
+    guard = Depends(TokenGuard(load_or_create_token(cfg.state / "token")))
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
