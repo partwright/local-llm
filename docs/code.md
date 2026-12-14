@@ -1,0 +1,24 @@
+# Code
+
+One responsibility a module in `local_llm/`; `app.py` only wires them into routes.
+
+| module | owns |
+|---|---|
+| `supervisor.py` | the llama-server process: load on demand, idle unload, never under a request |
+| `launch.py` | its command line for a model, and the parameters speed is keyed by |
+| `turns.py` | one generation on a slot: restore, stream, save, report timing |
+| `slots.py` | the slot queue with affinity, and the state files on SSD |
+| `upstream.py` | HTTP to llama-server |
+| `conversation.py` | which conversation a request continues; Responses reshaping |
+| `registry.py`, `hub.py`, `downloads.py` | the model list, Hugging Face, background downloads |
+| `storage.py` | disk use and removal |
+| `meter.py`, `speed.py` | timings of one reply; the log and its summaries |
+| `auth.py`, `config.py` | the token rule; `config.toml` |
+
+- Async throughout (FastAPI on uvicorn, httpx): FastAPI because the route table also yields the
+  OpenAPI schema and the public index, and the MCP SDK mounts into the same Starlette app.
+- `probes/` need the model: slot restore, an opencode-shaped Responses call, an agent-shaped load
+  test. `tools/therm.sh` prints thermal pressure, GPU residency and power every 10 s (sudo).
+- **State**, `~/.config/partlab/local-llm/` (the lab's per-project path; `--state` moves it):
+  `models/`, `models.json`, `slots/`, `speed.json`, `logs/`, `token`, the optional
+  `config.toml`. The app holds no state, so a deploy replaces it whole.
