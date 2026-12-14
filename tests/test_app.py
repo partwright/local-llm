@@ -13,7 +13,7 @@ from local_llm.app import create_app
 from tests.fakes import SLEEPER, FakeHub, FakeLlama, config
 
 REMOTE = {"X-Forwarded-For": "100.64.0.7"}
-FILES = {"q4/tiny.gguf": b"w" * 64, "engram.gguf_file": b"e" * 16}
+FILES = {"q4/tiny.gguf": b"w" * 64, "engram.gguf_file": b"e" * 16, "mmproj.gguf": b"v" * 8}
 
 
 @pytest.fixture
@@ -81,6 +81,7 @@ def test_add_download_storage_and_delete(env) -> None:
     add_tiny(client)
     model = client.get("/admin/models").json()[0]
     assert model["revision"] == "c0ffee" and model["download"]["total_bytes"] == 80
+    assert model["capabilities"] == ["text"]
     assert (root / ".cache" / "models" / "Repo-GGUF" / "q4" / "tiny.gguf").exists()
     assert client.post("/admin/models", json={**model, "model": "q4/tiny.gguf"}).status_code == 409
     usage = client.get("/admin/storage").json()
@@ -195,3 +196,18 @@ def test_claude_route_sends_tool_references_as_text(env) -> None:
     sent = fake.generations[-1]["messages"][0]["content"][0]["content"]
     assert sent == [{"type": "text", "text": "Tool web_fetch loaded."}]
     assert client.get("/claude/v1/models").json() == {"path": "/v1/models"}
+
+
+def test_projector_added_later_downloads_and_reaches_the_command(env) -> None:
+    client, _, _, root = env
+    add_tiny(client)
+    r = client.patch("/admin/models/tiny", json={"projector": "mmproj.gguf"})
+    assert r.status_code == 200 and r.json()["capabilities"] == ["text", "vision"]
+    for _ in range(100):
+        if client.get("/admin/models/tiny").json()["download"]["state"] == "ready":
+            break
+        time.sleep(0.02)
+    model = client.get("/admin/models/tiny").json()
+    assert model["download"]["total_bytes"] == 88 and model["effort"] == {}
+    assert (root / ".cache" / "models" / "Repo-GGUF" / "mmproj.gguf").exists()
+    assert client.patch("/admin/models/tiny", json={"projector": "nope.gguf"}).status_code == 422

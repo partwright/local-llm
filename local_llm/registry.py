@@ -9,9 +9,19 @@ import json
 import os
 import re
 from dataclasses import asdict, dataclass, field, replace
+from enum import StrEnum
 from pathlib import Path
 
 NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+
+
+class Capability(StrEnum):
+    TEXT = "text"
+    VISION = "vision"  # image input: llama-server takes it only with a projector loaded
+
+
+# llama-server's flags that load a multimodal projector, when one comes through args instead.
+PROJECTOR_FLAGS = frozenset({"--mmproj", "-mm", "--mmproj-url", "-mmu"})
 
 
 @dataclass(frozen=True)
@@ -33,6 +43,13 @@ class ModelEntry:
     ready: bool = False  # every file downloaded and sha256-checked
     # client effort -> one the chat template knows; Qwen4's has no `medium`
     effort: dict[str, str] = field(default_factory=dict)
+    projector: str | None = None  # the image encoder GGUF (--mmproj); none means text only
+
+    def capabilities(self) -> list[Capability]:
+        """What the model takes in as llama-server runs it, read from its flags."""
+        flag = any(a.split("=")[0] in PROJECTOR_FLAGS for a in self.args)
+        projector = self.projector is not None or flag
+        return [Capability.TEXT, *([Capability.VISION] if projector else [])]
 
     def folder(self, models_root: Path) -> Path:
         return models_root / self.repo.split("/")[-1]
@@ -88,6 +105,16 @@ class Registry:
     async def set_effort(self, name: str, effort: dict[str, str]) -> ModelEntry:
         async with self._lock:
             entry = replace(self.get(name), effort=effort)
+            self._entries[name] = entry
+            self._save()
+            return entry
+
+    async def set_projector(self, name: str, file: RemoteFile) -> ModelEntry:
+        """Swap in an image encoder; the entry is not ready until it downloads."""
+        async with self._lock:
+            old = self.get(name)
+            files = [f for f in old.files if f.path != old.projector] + [file]
+            entry = replace(old, projector=file.path, files=files, ready=False)
             self._entries[name] = entry
             self._save()
             return entry

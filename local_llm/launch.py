@@ -26,10 +26,12 @@ def server_params(cfg: Config, entry: ModelEntry) -> ServerParams:
 def argv(cfg: Config, entry: ModelEntry) -> list[str]:
     folder = entry.folder(cfg.state / "models")
     shard = ["--shard", str(folder / entry.shard)] if entry.shard else []
+    projector = ["--mmproj", str(folder / entry.projector)] if entry.projector else []
     return [
         cfg.llama_server,
         "--model", str(folder / entry.model),
         *shard,
+        *projector,
         "--alias", entry.name,
         "--host", "127.0.0.1",
         "--port", str(cfg.server_port),

@@ -25,7 +25,12 @@ RELAY_NS=<namespace> ./relay.sh up   # only for pods: Docker running, kubectl lo
 ```
 
 `model.json` names the model, its Hugging Face repo, revision, model file, optional `--shard`
-file and llama-server flags; the Qwen4 entries are in `GET /admin/models`. `config.toml` sets
+file, optional `projector` and llama-server flags; the Qwen4 entries are in `GET /admin/models`,
+each with the `capabilities` llama-server gives it. The projector is the image encoder llama.cpp
+keeps out of the model GGUF (`mmproj-F16.gguf`, 0.9 GB for Qwen4), loaded with `--mmproj`:
+without it the model reads text only, whatever its card says, and an image gets a 500. `PATCH
+/admin/models/<name>` with `{"projector": "..."}` adds one to a registered model; only the new
+file downloads. `config.toml` sets
 the default model, slots, context, KV type, idle unload (15 min) and the slot cache budget; a
 `config.toml` in the state directory overrides it key by key and survives a redeploy. Restart
 the agent after editing it (`launchctl kickstart -k gui/$(id -u)/local-llm.proxy`).

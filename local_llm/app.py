@@ -21,7 +21,7 @@ from .downloads import Downloads, Progress
 from .hub import Hub, HubError
 from .launch import argv, server_params
 from .meter import Timing
-from .registry import ModelEntry, Registry, RegistryError
+from .registry import Capability, ModelEntry, Registry, RegistryError
 from .slots import SlotQueue, SlotStore
 from .speed import Group, SpeedStats
 from .storage import Storage, Usage
@@ -47,6 +47,10 @@ EFFORT_HELP = (
     'Client effort renamed to one the chat template knows, such as {"medium": "high"}; '
     "applied to output_config.effort, reasoning_effort and reasoning.effort"
 )
+PROJECTOR_HELP = (
+    "The image encoder GGUF in the same repo, such as mmproj-F16.gguf, loaded with --mmproj; "
+    "without it llama-server refuses image input"
+)
 DESCRIPTION = (
     "GGUF models on llama-server behind a slot proxy: each conversation's state is saved to SSD "
     "between turns, the weights load on the first request and unload after the idle time."
@@ -59,6 +63,7 @@ class AddModel(BaseModel):
     revision: str = Field("main", description="Branch, tag or commit; pinned to its commit")
     model: str = Field(description="Path of the first GGUF file in the repo")
     shard: str | None = Field(None, description="A tensor file loaded beside it (--shard)")
+    projector: str | None = Field(None, description=PROJECTOR_HELP)
     extra_files: list[str] = Field(
         default_factory=list, description="Further split parts the model file names"
     )
@@ -66,8 +71,9 @@ class AddModel(BaseModel):
     effort: dict[str, str] = Field(default_factory=dict, description=EFFORT_HELP)
 
 
-class SetEffort(BaseModel):
-    effort: dict[str, str] = Field(description=EFFORT_HELP)
+class UpdateModel(BaseModel):
+    effort: dict[str, str] | None = Field(None, description=EFFORT_HELP)
+    projector: str | None = Field(None, description=PROJECTOR_HELP)
 
 
 class LoadRequest(BaseModel):
@@ -104,6 +110,7 @@ class ModelView(BaseModel):
     shard: str | None
     args: list[str]
     effort: dict[str, str]
+    capabilities: list[Capability]
     loaded: bool
     download: Progress
 
@@ -238,6 +245,7 @@ def create_app(
             shard=entry.shard,
             args=entry.args,
             effort=entry.effort,
+            capabilities=entry.capabilities(),
             loaded=supervisor.loaded() and supervisor.model == entry.name,
             download=downloads.progress(entry),
         )
@@ -266,10 +274,18 @@ def create_app(
     async def add_model(req: AddModel) -> ModelView:
         try:
             commit = await hub.commit(req.repo, req.revision)
-            paths = [req.model, *([req.shard] if req.shard else []), *req.extra_files]
-            files = await hub.describe(req.repo, commit, paths)
+            beside = [p for p in (req.shard, req.projector) if p]
+            files = await hub.describe(req.repo, commit, [req.model, *beside, *req.extra_files])
             entry = ModelEntry(
-                req.name, req.repo, commit, req.model, req.shard, req.args, files, effort=req.effort
+                req.name,
+                req.repo,
+                commit,
+                req.model,
+                req.shard,
+                req.args,
+                files,
+                effort=req.effort,
+                projector=req.projector,
             )
             await registry.add(entry)
         except RegistryError as e:
@@ -286,12 +302,28 @@ def create_app(
         except RegistryError as e:
             raise HTTPException(status_code=404, detail=str(e)) from e
 
-    @admin.patch("/models/{name}", summary="Set how client effort maps to the model's own")
-    async def set_effort(name: str, req: SetEffort) -> ModelView:
+    @admin.patch(
+        "/models/{name}",
+        summary="Set how client effort maps to the model's own, or add an image encoder",
+    )
+    async def update_model(name: str, req: UpdateModel) -> ModelView:
         try:
-            return view(await registry.set_effort(name, req.effort))
+            entry = registry.get(name)
         except RegistryError as e:
             raise HTTPException(status_code=404, detail=str(e)) from e
+        if req.effort is not None:
+            entry = await registry.set_effort(name, req.effort)
+        if req.projector is not None and req.projector != entry.projector:
+            if downloads.busy(name):
+                raise HTTPException(status_code=409, detail=f"{name} is still downloading")
+            try:
+                [file] = await hub.describe(entry.repo, entry.revision, [req.projector])
+            except HubError as e:
+                raise HTTPException(status_code=422, detail=str(e)) from e
+            entry = await registry.set_projector(name, file)
+            log.info("model %s: projector %s, downloading", name, req.projector)
+            downloads.start(entry)
+        return view(entry)
 
     @admin.delete("/models/{name}", summary="Unregister a model and delete the files only it uses")
     async def delete_model(name: str) -> Freed:

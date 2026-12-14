@@ -9,7 +9,7 @@ import pytest
 
 from local_llm.hub import Hub, HubError
 from local_llm.launch import argv
-from local_llm.registry import ModelEntry, Registry, RegistryError, RemoteFile
+from local_llm.registry import Capability, ModelEntry, Registry, RegistryError, RemoteFile
 from local_llm.storage import Storage
 from tests.fakes import FakeHub, config
 
@@ -114,4 +114,17 @@ def test_argv_carries_shard_alias_and_model_args(tmp_path: Path) -> None:
     assert cmd[cmd.index("--shard") + 1] == str(folder / "e.gguf_file")
     assert cmd[cmd.index("--alias") + 1] == "tiny"
     assert cmd[cmd.index("--ctx-size") + 1] == "8192"
-    assert cmd[-2:] == ["--temp", "1.0"]
+    assert cmd[-2:] == ["--temp", "1.0"] and "--mmproj" not in cmd
+    with_projector = ModelEntry(
+        e.name, e.repo, e.revision, e.model, None, [], e.files, projector="p.gguf"
+    )
+    cmd = argv(config(tmp_path), with_projector)
+    assert cmd[cmd.index("--mmproj") + 1] == str(folder / "p.gguf")
+
+
+def test_vision_needs_a_projector_flag() -> None:
+    e = entry("tiny", {"m.gguf": b"x"})
+    assert e.capabilities() == [Capability.TEXT]
+    for args in (["--mmproj", "p.gguf"], ["--mmproj=p.gguf"], ["-mm", "p.gguf"]):
+        with_projector = ModelEntry(e.name, e.repo, e.revision, e.model, None, args, e.files)
+        assert with_projector.capabilities() == [Capability.TEXT, Capability.VISION]
