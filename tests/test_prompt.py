@@ -24,6 +24,7 @@ from local_llm.prompt import (
     sections,
     strip_notes,
 )
+from tools.render_context import fill
 
 TEXT = """<a>
 intro
@@ -235,3 +236,18 @@ def test_note_lands_before_message_delta_in_a_stream_and_last_in_json() -> None:
     assert events[2]["index"] == 2 and events[3]["delta"]["text"] == "NOTE"
     reply = asyncio.run(_join(append_note(_from([b'{"content": []}']), "NOTE", False)))
     assert json.loads(reply)["content"] == [{"type": "text", "text": "NOTE"}]
+
+
+def test_context_filled_at_build_only_where_a_placeholder_is(tmp_path: Path) -> None:
+    held = Rule("x", "# About the user\n\n{{user_context?}}\n")
+    plain = Rule("y", "no placeholder")
+    rules_dir(tmp_path, {"a/c": held, "## one": plain})
+    (other := tmp_path / "other").mkdir()
+    (other / "1.0.0.toml").write_text(Rules(["z"]).dump("untouched"))
+    changed = fill(tmp_path, lambda t: t.replace("{{user_context?}}", "about_me: tests"))
+    assert [p.parent.name for p in changed] == ["agent"]
+    (path,) = changed
+    replace = Rules.load(path).replace
+    assert replace["a/c"].replacement == "# About the user\n\nabout_me: tests\n"
+    assert replace["## one"].replacement == "no placeholder"
+    assert path.read_text().startswith("# ")

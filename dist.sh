@@ -44,6 +44,10 @@ uv export --quiet --frozen --no-dev --no-hashes --no-emit-project -o "$cache/req
 uv pip install --quiet --python "$res/python/bin/python3" --target "$res/app/site" \
   -r "$cache/requirements.txt"
 rsync -a --exclude __pycache__ local_llm "$res/app/"
+# the owner's context lives in the lab's private config, so it is filled in here, not shipped
+lab=$(git -C .. rev-parse --show-toplevel)
+PYTHONPATH="$res/app" "$res/python/bin/python3" tools/render_context.py \
+  "$lab/tools/user-context" "$res/app/local_llm/prompt_rules"
 cp config.toml "$res/app/"
 cp install.sh "$res/"
 cp assets/LocalLLM.icns "$res/"  # drawn by tools/icon.py

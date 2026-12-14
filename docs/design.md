@@ -65,11 +65,13 @@
   personalization (`tools/AGENTS/anthropic/5-gen/prompt.template.md`, which Desktop never sends
   here) takes the place of the Desktop sections it contradicts or of dropped ones: tone, asking,
   verification, evidence, calculation, Markdown as the only document format, and the web tools
-  (webshot in place of WebFetch's fence). Then `[rename]` swaps the word Claude for Qwen
+  (webshot's shot first: a page as an image costs far fewer tokens than its DOM text), and the
+  owner's `{{user_context?}}`, which `dist.sh` fills from the lab's private config through
+  `tools/render_context.py`, so the serving Mac never holds the context file. Then `[rename]` swaps the word Claude for Qwen
   everywhere but in product names ("Claude Code", "Claude desktop"), so a 3B-active model reads
   its own name instead of mapping one to the other on every rule. Local paths in recorded texts
   are masked to `<session>/...`, so a rules file names no machine and a new session drifts
-  nothing; a test fails one that does. Desktop's system prompt is 26% shorter. A version seen
+  nothing; a test fails one that does. Desktop's system prompt is 20% shorter. A version seen
   first gets a copy of the latest one's rules in the state
   directory. Each request is checked against the version's recorded sections: new and missing
   keys, and a replaced section whose word-set Jaccard distance from the recorded text passes
