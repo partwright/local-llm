@@ -60,12 +60,27 @@
   so every conversation parted from every other right after the tools and no prefix snapshot
   was ever made; the route drops it. The rest is cut into sections keyed by XML tag path (per
   system block: `<computer_use>` opens in one and closes in the next) or `#`/`##` heading, and
-  `local_llm/prompt_rules/<entrypoint>/<version>.toml` replaces some: Claude's persona and policy
-  sections go, `product_information` and `knowledge_cutoff` say Qwen4, 26% of Desktop's system
-  prompt in all. A version seen first gets a copy of the latest one's rules in the state
+  `local_llm/prompt_rules/<entrypoint>/<version>.toml` replaces some: `product_information` and
+  `knowledge_cutoff` say Qwen4 in Claude's harness, policy sections go, and the owner's
+  personalization (`tools/AGENTS/anthropic/5-gen/prompt.template.md`, which Desktop never sends
+  here) takes the place of the Desktop sections it contradicts or of dropped ones: tone, asking,
+  verification, evidence, calculation, Markdown as the only document format, and the web tools
+  (webshot in place of WebFetch's fence). Then `[rename]` swaps the word Claude for Qwen
+  everywhere but in product names ("Claude Code", "Claude desktop"), so a 3B-active model reads
+  its own name instead of mapping one to the other on every rule. Local paths in recorded texts
+  are masked to `<session>/...`, so a rules file names no machine and a new session drifts
+  nothing; a test fails one that does. Desktop's system prompt is 26% shorter. A version seen
+  first gets a copy of the latest one's rules in the state
   directory. Each request is checked against the version's recorded sections: new and missing
   keys, and a replaced section whose word-set Jaccard distance from the recorded text passes
   `drift_max_distance`, still replaced. On a conversation's first turn the report is appended to
   the reply as one more text block, and cut from the history the client sends back, since the
   model never wrote it and the saved slot state lacks it; `logs/prompt_drift/` keeps it with the
   request, and `tools/prompt_rules.py` refreshes a rules file from that request.
+- **Rules change in the explainers' loop.** Draft every replacement whole in the rules file; the
+  owner reviews the TOML and answers in a batch, a tone remark applies to every replacement, and
+  the file settles before the docs do.
+- **A cutoff is typed into the model entry**, `cutoff` with a month range and its basis, since
+  nothing at runtime shows it. Qwen publishes none for Qwen4 (checked 2026-12-14): estimates ran
+  from 2025-08 (one community probe, unread) to 2026-11 (OpenRouter's unsourced gaps for earlier
+  Qwens), and the owner set January 2026 in `knowledge_cutoff` and the entry.

@@ -22,7 +22,7 @@ from .hub import Hub, HubError
 from .launch import argv, server_params
 from .meter import Timing
 from .prompt import PromptRules, RulesStats, append_note, first_turn, strip_notes
-from .registry import Capability, ModelEntry, Registry, RegistryError
+from .registry import Capability, Cutoff, ModelEntry, Registry, RegistryError
 from .slots import SlotQueue, SlotStore
 from .speed import Group, SpeedStats
 from .storage import Storage, Usage
@@ -52,10 +52,21 @@ PROJECTOR_HELP = (
     "The image encoder GGUF in the same repo, such as mmproj-F16.gguf, loaded with --mmproj; "
     "without it llama-server refuses image input"
 )
+MONTH = r"^\d{4}-(0[1-9]|1[0-2])$"
+CUTOFF_HELP = (
+    "Where the dates come from: the maker's statement, or how they were estimated when it "
+    "publishes none"
+)
 DESCRIPTION = (
     "GGUF models on llama-server behind a slot proxy: each conversation's state is saved to SSD "
     "between turns, the weights load on the first request and unload after the idle time."
 )
+
+
+class CutoffIn(BaseModel):
+    earliest: str = Field(pattern=MONTH, description="First month the data may end, YYYY-MM")
+    latest: str = Field(pattern=MONTH, description="Last month it may end; the same if stated")
+    basis: str = Field(description=CUTOFF_HELP)
 
 
 class AddModel(BaseModel):
@@ -70,11 +81,13 @@ class AddModel(BaseModel):
     )
     args: list[str] = Field(default_factory=list, description="Extra llama-server flags")
     effort: dict[str, str] = Field(default_factory=dict, description=EFFORT_HELP)
+    cutoff: CutoffIn | None = None
 
 
 class UpdateModel(BaseModel):
     effort: dict[str, str] | None = Field(None, description=EFFORT_HELP)
     projector: str | None = Field(None, description=PROJECTOR_HELP)
+    cutoff: CutoffIn | None = None
 
 
 class LoadRequest(BaseModel):
@@ -112,6 +125,7 @@ class ModelView(BaseModel):
     args: list[str]
     effort: dict[str, str]
     capabilities: list[Capability]
+    cutoff: Cutoff | None
     loaded: bool
     download: Progress
 
@@ -248,6 +262,7 @@ def create_app(
             args=entry.args,
             effort=entry.effort,
             capabilities=entry.capabilities(),
+            cutoff=entry.cutoff,
             loaded=supervisor.loaded() and supervisor.model == entry.name,
             download=downloads.progress(entry),
         )
@@ -288,6 +303,7 @@ def create_app(
                 files,
                 effort=req.effort,
                 projector=req.projector,
+                cutoff=req.cutoff and Cutoff(**req.cutoff.model_dump()),
             )
             await registry.add(entry)
         except RegistryError as e:
@@ -306,7 +322,7 @@ def create_app(
 
     @admin.patch(
         "/models/{name}",
-        summary="Set how client effort maps to the model's own, or add an image encoder",
+        summary="Set how client effort maps to the model's own, its cutoff, or an image encoder",
     )
     async def update_model(name: str, req: UpdateModel) -> ModelView:
         try:
@@ -315,6 +331,8 @@ def create_app(
             raise HTTPException(status_code=404, detail=str(e)) from e
         if req.effort is not None:
             entry = await registry.set_effort(name, req.effort)
+        if req.cutoff is not None:
+            entry = await registry.set_cutoff(name, Cutoff(**req.cutoff.model_dump()))
         if req.projector is not None and req.projector != entry.projector:
             if downloads.busy(name):
                 raise HTTPException(status_code=409, detail=f"{name} is still downloading")

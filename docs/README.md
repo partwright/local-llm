@@ -30,8 +30,8 @@ each with the `capabilities` llama-server gives it. The projector is the image e
 keeps out of the model GGUF (`mmproj-F16.gguf`, 0.9 GB for Qwen4), loaded with `--mmproj`:
 without it the model reads text only, whatever its card says, and an image gets a 500. `PATCH
 /admin/models/<name>` with `{"projector": "..."}` adds one to a registered model; only the new
-file downloads. `config.toml` sets
-the default model, slots, context, KV type, idle unload (15 min) and the slot cache budget; a
+file downloads; `{"cutoff": {"earliest", "latest", "basis"}}` records the training cutoff.
+`config.toml` sets the default model, slots, context, KV type, idle unload (15 min) and the slot cache budget; a
 `config.toml` in the state directory overrides it key by key and survives a redeploy. Restart
 the agent after editing it (`launchctl kickstart -k gui/$(id -u)/local-llm.proxy`).
 Logs: `logs/proxy.log` in the state directory (turns with their timings, loads, refusals), `server.log`

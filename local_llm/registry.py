@@ -32,6 +32,15 @@ class RemoteFile:
 
 
 @dataclass(frozen=True)
+class Cutoff:
+    """The training data's end as months, YYYY-MM; one month when the maker states it."""
+
+    earliest: str
+    latest: str
+    basis: str  # the source, or how an estimate was reached when the maker states none
+
+
+@dataclass(frozen=True)
 class ModelEntry:
     name: str
     repo: str  # Hugging Face repo id
@@ -44,6 +53,7 @@ class ModelEntry:
     # client effort -> one the chat template knows; Qwen4's has no `medium`
     effort: dict[str, str] = field(default_factory=dict)
     projector: str | None = None  # the image encoder GGUF (--mmproj); none means text only
+    cutoff: Cutoff | None = None  # a fact of the weights, typed in: nothing at runtime shows it
 
     def capabilities(self) -> list[Capability]:
         """What the model takes in as llama-server runs it, read from its flags."""
@@ -70,7 +80,8 @@ class Registry:
         if path.exists():
             for raw in json.loads(path.read_text()):
                 files = [RemoteFile(**f) for f in raw.pop("files", [])]
-                entry = ModelEntry(**raw, files=files)
+                cutoff = raw.pop("cutoff", None)
+                entry = ModelEntry(**raw, files=files, cutoff=cutoff and Cutoff(**cutoff))
                 self._entries[entry.name] = entry
 
     def get(self, name: str) -> ModelEntry:
@@ -105,6 +116,13 @@ class Registry:
     async def set_effort(self, name: str, effort: dict[str, str]) -> ModelEntry:
         async with self._lock:
             entry = replace(self.get(name), effort=effort)
+            self._entries[name] = entry
+            self._save()
+            return entry
+
+    async def set_cutoff(self, name: str, cutoff: Cutoff) -> ModelEntry:
+        async with self._lock:
+            entry = replace(self.get(name), cutoff=cutoff)
             self._entries[name] = entry
             self._save()
             return entry

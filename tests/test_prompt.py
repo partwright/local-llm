@@ -9,8 +9,10 @@ from pathlib import Path
 from local_llm.prompt import (
     BILLING,
     BUNDLED,
+    LOCAL_PATH,
     NOTE_MARK,
     PromptRules,
+    Rename,
     Rule,
     Rules,
     _toml_str,
@@ -18,6 +20,7 @@ from local_llm.prompt import (
     client_of,
     distance,
     first_turn,
+    mask,
     sections,
     strip_notes,
 )
@@ -113,6 +116,18 @@ def test_rules_replace_and_drop_billing_without_drift(tmp_path: Path) -> None:
     assert prompt.stats()[0]["requests"] == 1 and prompt.stats()[0]["drifted"] == 0
 
 
+def test_rename_swaps_the_word_but_not_product_names_or_paths(tmp_path: Path) -> None:
+    rename = Rename("Claude", "Qwen", ["Claude Code", "Claude desktop"])
+    text = "Claude is not Claude Code; Claude's app is the Claude desktop app in claude_local/."
+    assert rename.apply(text) == (
+        "Qwen is not Claude Code; Qwen's app is the Claude desktop app in claude_local/."
+    )
+    rules = Rules(["a"], rename=rename)
+    path = tmp_path / "r.toml"
+    path.write_text(rules.dump("test"))
+    assert Rules.load(path).rename == rename
+
+
 def test_changed_new_and_missing_sections_drift_and_still_replace(tmp_path: Path) -> None:
     bundled = rules_dir(tmp_path / "b", {"## two": Rule("second part was longer here", "")})
     prompt = PromptRules(tmp_path / "s", tmp_path / "logs", 0.1, bundled)
@@ -147,10 +162,30 @@ def test_new_entrypoint_records_its_sections_without_rules(tmp_path: Path) -> No
     assert saved.sections == keys(TEXT) and saved.replace == {}
 
 
-def test_bundled_desktop_rules_parse() -> None:
-    rules = Rules.load(BUNDLED / "local-agent" / "2.1.345.toml")
-    assert rules.replace and all(k in rules.sections for k in rules.replace)
-    assert all(r.expected for r in rules.replace.values())
+def test_local_paths_masked_to_what_follows_the_session() -> None:
+    base = "/Users/someone/x/local-agent-mode-sessions"
+    text = (
+        f"Copy to {base}/ae21e301/00000000/1d3e527d/outputs, then read "
+        f"`{base}/skills-plugin/00000000-0000-4000-8000-000000000001/ae21e301-2ba5-4776-a8da-"
+        "82db397fbe33/skills/pdf/SKILL.md` and /home/u/notes."
+    )
+    assert mask(text) == (
+        "Copy to <session>/outputs, then read `<session>/skills/pdf/SKILL.md` and <local path>."
+    )
+
+
+def test_bundled_rules_are_canonical_and_name_no_machine() -> None:
+    files = sorted(BUNDLED.glob("*/*.toml"))
+    assert files
+    for path in files:
+        raw = path.read_text()
+        rules = Rules.load(path)
+        assert not LOCAL_PATH.search(raw), f"{path.name}: a local path; record it through mask()"
+        assert rules.replace and all(k in rules.sections for k in rules.replace), path.name
+        assert all(r.expected for r in rules.replace.values()), path.name
+        assert rules.dump(raw.splitlines()[0].removeprefix("# ")) == raw, (
+            f"{path.name}: not canonical"
+        )
 
 
 def test_notes_cut_from_history_and_first_turn() -> None:

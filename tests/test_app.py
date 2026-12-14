@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from local_llm.app import create_app
 from local_llm.prompt import BILLING, NOTE_MARK
+from local_llm.registry import Cutoff, Registry
 from tests.fakes import SLEEPER, FakeHub, FakeLlama, config
 
 REMOTE = {"X-Forwarded-For": "100.64.0.7"}
@@ -155,6 +156,19 @@ def test_third_conversation_starts_from_the_prefix_two_parted_at(env) -> None:
     chat("third")
     assert [a for _, a in fake.calls][:2] == ["restore", "save"]
     assert fake.restored[-1] == snapshot.name
+
+
+def test_cutoff_set_per_model_survives_a_restart(env) -> None:
+    client, _, _, root = env
+    add_tiny(client)
+    assert client.get("/admin/models/tiny").json()["cutoff"] is None
+    cutoff = {"earliest": "2025-08", "latest": "2026-11", "basis": "estimate"}
+    r = client.patch("/admin/models/tiny", json={"cutoff": cutoff})
+    assert r.status_code == 200 and r.json()["cutoff"] == cutoff
+    bad = {**cutoff, "latest": "2026-13"}
+    assert client.patch("/admin/models/tiny", json={"cutoff": bad}).status_code == 422
+    again = Registry(root / ".cache" / "models.json").get("tiny")
+    assert again.cutoff == Cutoff(**cutoff)
 
 
 def test_effort_set_per_model_reaches_the_server_renamed(env) -> None:

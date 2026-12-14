@@ -31,6 +31,9 @@ _OPEN = re.compile(r"[ \t]*<([A-Za-z_][\w-]*)(?:\s[^<>]*)?>[ \t]*")
 _CLOSE = re.compile(r"[ \t]*</([A-Za-z_][\w-]*)>[ \t]*")
 _HEADING = re.compile(r"(#{1,2}) \S.*")
 _WORD = re.compile(r"\w+")
+# A path on the client's machine: its home and session ids differ per user and conversation.
+LOCAL_PATH = re.compile(r"/(?:Users|home)/[^\s`'\"<>(),]*[^\s`'\"<>(),.:;]")
+_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){0,3}(?:-[0-9a-f]{12})?")
 
 
 @dataclass(frozen=True)
@@ -74,6 +77,18 @@ def sections(text: str) -> list[Section]:
     return sorted(found, key=lambda s: s.start)
 
 
+def mask(text: str) -> str:
+    """Local paths as `<session>/<what follows the last id>`, or `<local path>` with none, so a
+    rules file names no machine and a new conversation drifts nothing."""
+
+    def one(m: re.Match[str]) -> str:
+        parts = m.group(0).split("/")
+        ids = [i for i, p in enumerate(parts) if _ID.fullmatch(p)]
+        return "/".join(["<session>", *parts[ids[-1] + 1 :]]) if ids else "<local path>"
+
+    return LOCAL_PATH.sub(one, text)
+
+
 def distance(expected: str, got: str) -> float:
     """Jaccard distance of the two texts' word sets: 0 the same words, 1 none shared."""
     a, b = set(_WORD.findall(expected.lower())), set(_WORD.findall(got.lower()))
@@ -110,10 +125,25 @@ class Rule:
     replacement: str  # what the model reads instead; empty drops the section
 
 
+@dataclass(frozen=True)
+class Rename:
+    """A whole word swapped everywhere in the system prompt, except inside the kept phrases."""
+
+    old: str
+    new: str
+    keep: list[str] = field(default_factory=list)  # product names that start with the word
+
+    def apply(self, text: str) -> str:
+        rest = [re.escape(k.removeprefix(self.old)) for k in self.keep if k.startswith(self.old)]
+        skip = f"(?!{'|'.join(rest)})" if rest else ""
+        return re.sub(rf"\b{re.escape(self.old)}\b{skip}", self.new, text)
+
+
 @dataclass
 class Rules:
     sections: list[str]  # every key this version sends, in order
     replace: dict[str, Rule] = field(default_factory=dict)
+    rename: Rename | None = None
 
     @staticmethod
     def load(path: Path) -> Rules:
@@ -124,12 +154,17 @@ class Rules:
                 k: Rule(v.get("expected", ""), v.get("replacement", ""))
                 for k, v in raw.get("replace", {}).items()
             },
+            rename=Rename(**raw["rename"]) if "rename" in raw else None,
         )
 
     def dump(self, about: str) -> str:
         lines = [f"# {about}", "", "sections = ["]
         lines += [f"  {_toml_str(k)}," for k in self.sections]
         lines.append("]")
+        if self.rename:
+            keep = ", ".join(_toml_str(k) for k in self.rename.keep)
+            lines += ["", "[rename]", f"old = {_toml_str(self.rename.old)}"]
+            lines += [f"new = {_toml_str(self.rename.new)}", f"keep = [{keep}]"]
         for key, rule in self.replace.items():
             lines += ["", f"[replace.{_toml_str(key)}]"]
             lines.append(f"expected = {_toml_str(rule.expected)}")
@@ -145,7 +180,7 @@ class Rules:
         for key, rule in self.replace.items():
             got = [t[s.start : s.end] for s, t in found if s.key == key]
             if got:
-                rule.expected = "".join(got)
+                rule.expected = mask("".join(got))
             else:
                 gone.append(key)
         return gone
@@ -296,11 +331,13 @@ class PromptRules:
                 if s.key in rules.replace:
                     got.setdefault(s.key, []).append(text[s.start : s.end])
             b["text"] = _replace(text, found, rules.replace)
+            if rules.rename:
+                b["text"] = rules.rename.apply(b["text"])
 
         listed, seen = set(rules.sections), set(present)
         changed = []
         for key, parts in got.items():
-            expected, now = rules.replace[key].expected, "".join(parts)
+            expected, now = rules.replace[key].expected, mask("".join(parts))
             d = distance(expected, now)
             if d > self._max:
                 changed.append(Changed(key, d, expected, now))

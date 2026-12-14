@@ -14,7 +14,10 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
 - Images: each Qwen4 entry loads its vision projector (`--mmproj`), and each model reports its
   capabilities as llama-server runs it.
 - `/claude` rewrites Claude's system prompt by rules per client version (Desktop's 26% shorter,
-  Qwen4's own identity and cutoff) and reports drift in the reply and `GET /admin/prompt`.
+  Qwen4's own identity and cutoff, the owner's personalization in place of the sections it
+  contradicts, its own name in place of Claude's) and reports drift in the reply and
+  `GET /admin/prompt`.
+- Each model entry can carry its training cutoff, a month range with its basis.
 - Ships as one self-contained LocalLLM.app (Python, packages, llama.cpp b12977) with
   `partlab deploy local-llm:work`; state stays in `~/.config/partlab/local-llm/`.
 - Starts at login; tailnet callers need the token.
