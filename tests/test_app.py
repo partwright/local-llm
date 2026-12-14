@@ -63,6 +63,7 @@ def test_index_is_public_and_lists_every_route(env) -> None:
         ("DELETE", "/admin/cache"),
         ("GET", "/admin/speed"),
         ("POST", "/v1/messages"),
+        ("POST", "/claude/v1/messages"),
     ]:
         assert listed[route] is True, route
 
@@ -182,3 +183,15 @@ def test_other_paths_pass_through(env) -> None:
     client, _, _, _ = env
     add_tiny(client)
     assert client.get("/v1/models").json() == {"path": "/v1/models"}
+
+
+def test_claude_route_sends_tool_references_as_text(env) -> None:
+    client, fake, _, _ = env
+    add_tiny(client)
+    reference = {"type": "tool_reference", "tool_name": "web_fetch"}
+    result = {"type": "tool_result", "tool_use_id": "t1", "content": [reference]}
+    body = {"max_tokens": 9, "messages": [{"role": "user", "content": [result]}]}
+    assert client.post("/claude/v1/messages", json=body).status_code == 200
+    sent = fake.generations[-1]["messages"][0]["content"][0]["content"]
+    assert sent == [{"type": "text", "text": "Tool web_fetch loaded."}]
+    assert client.get("/claude/v1/models").json() == {"path": "/v1/models"}

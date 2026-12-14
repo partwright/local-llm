@@ -50,7 +50,7 @@ class FakeLlama:
                 self.slots_dir.mkdir(parents=True, exist_ok=True)
                 (self.slots_dir / json.loads(request.content)["filename"]).write_bytes(b"s")
             return httpx.Response(200, json={"n_saved": 7, "n_restored": 7})
-        if path == "/v1/chat/completions":
+        if path in ("/v1/chat/completions", "/v1/messages"):
             self.generations.append(json.loads(request.content))
             assert "authorization" not in request.headers  # the token stays with the proxy
             return httpx.Response(

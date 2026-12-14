@@ -10,6 +10,7 @@ from local_llm.config import Config
 from local_llm.conversation import (
     conversation_key,
     cut_prefix,
+    flatten_tool_references,
     key_trace,
     map_effort,
     normalize_responses_input,
@@ -141,6 +142,20 @@ def test_responses_input_reshaped() -> None:
             "content": [{"type": "output_text", "text": "yo"}],
         },
     ]
+
+
+def test_tool_reference_parts_become_text() -> None:
+    reference = {"type": "tool_reference", "tool_name": "web_fetch"}
+    result = {"type": "tool_result", "tool_use_id": "t1", "content": [reference]}
+    body = {
+        "messages": [
+            {"role": "user", "content": "weather"},
+            {"role": "user", "content": [result, {"type": "text", "text": "Tool loaded."}]},
+        ]
+    }
+    assert flatten_tool_references(body) == 1
+    assert result["content"] == [{"type": "text", "text": "Tool web_fetch loaded."}]
+    assert flatten_tool_references(body) == 0
 
 
 def test_only_tailscale_callers_are_remote() -> None:

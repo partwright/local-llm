@@ -49,3 +49,9 @@
 - **The proxy reshapes Responses input.** llama-server's `/v1/responses` takes content only as an
   array of parts; opencode sends plain strings, untyped assistant messages and empty reasoning
   items. A request llama-server still rejects is kept in `logs/rejected_<time>_<code>.json`.
+- **`/claude` reshapes Claude Code's Messages.** Its ToolSearch answers with `tool_reference`
+  parts, which Anthropic's API expands into the tool; llama-server passes them to the chat
+  template, and Qwen4's raises a 500 on any part but text and media. Desktop retried one such
+  request 13 times in 14 minutes. The client already adds the loaded tool to `tools`, so the
+  route sends each part as `Tool <name> loaded.`; other `/claude/<path>` calls go to `/<path>`. A
+  separate route keeps `/v1/messages` llama-server's own.

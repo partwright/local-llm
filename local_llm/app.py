@@ -4,6 +4,7 @@ route table that serves requests, so it cannot drift from them."""
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Any
@@ -15,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from .auth import TokenGuard, load_or_create_token
 from .config import Config
+from .conversation import flatten_tool_references
 from .downloads import Downloads, Progress
 from .hub import Hub, HubError
 from .launch import argv, server_params
@@ -27,6 +29,7 @@ from .supervisor import BusyError, LoadError, Status, Supervisor
 from .turns import Turns
 from .upstream import LlamaClient, Reply
 
+log = logging.getLogger(__name__)
 PUBLIC = "public"  # the tag that exempts a route from the token
 GENERATION_PATHS = {
     "/v1/chat/completions": "OpenAI chat completion",
@@ -35,6 +38,7 @@ GENERATION_PATHS = {
     "/completion": "llama.cpp native completion",
     "/v1/messages": "Anthropic Messages",
 }
+CLAUDE = "/claude"  # Claude Code's base URL: its Anthropic extensions reshaped for llama-server
 TOKEN_RULE = (
     "Callers through tailscale serve send the token from ~/.config/partlab/local-llm/token as "
     "`Authorization: Bearer <token>` or `x-api-key: <token>`; callers on this machine need none."
@@ -124,7 +128,10 @@ def describe(app: FastAPI) -> Index:
         description=app.description,
         token=TOKEN_RULE,
         endpoints=endpoints,
-        other_paths="Any other path is forwarded to llama-server as is; token rule applies.",
+        other_paths=(
+            f"Any other path is forwarded to llama-server as is, {CLAUDE}/<path> as /<path>; "
+            "token rule applies."
+        ),
         openapi=app.openapi_url or "",
         docs=app.docs_url or "",
     )
@@ -333,32 +340,55 @@ def create_app(
 
     inference = APIRouter(tags=["inference"], dependencies=[guard])
 
-    async def generate(request: Request) -> StreamingResponse:
-        body: dict[str, Any] = await request.json()
-        url = request.url
+    async def start(request: Request, body: dict[str, Any], path: str) -> StreamingResponse:
+        query = request.url.query
 
         def run() -> Awaitable[Reply]:
             effort = registry.get(supervisor.model).effort if supervisor.model else {}
-            return turns.run(url.path, url.query, request.headers, body, effort)
+            return turns.run(path, query, request.headers, body, effort)
 
         return await claimed(run)
+
+    async def generate(request: Request) -> StreamingResponse:
+        return await start(request, await request.json(), request.url.path)
+
+    async def generate_claude(request: Request) -> StreamingResponse:
+        body: dict[str, Any] = await request.json()
+        flattened = flatten_tool_references(body)
+        if flattened:
+            log.info("%d tool_reference parts sent as text", flattened)
+        return await start(request, body, "/v1/messages")
 
     for path, what in GENERATION_PATHS.items():
         inference.add_api_route(
             path, generate, methods=["POST"], summary=f"{what}, on a slot restored from SSD"
         )
 
+    inference.add_api_route(
+        f"{CLAUDE}/v1/messages",
+        generate_claude,
+        methods=["POST"],
+        summary="Anthropic Messages from Claude Code: ToolSearch's tool_reference parts as text",
+    )
+
+    async def forward(request: Request, path: str) -> StreamingResponse:
+        raw = await request.body()
+        query = request.url.query
+        return await claimed(
+            lambda: client.forward(request.method, path, query, request.headers, raw or None)
+        )
+
+    @inference.api_route(
+        CLAUDE + "/{path:path}", methods=["GET", "POST", "PUT", "DELETE"], include_in_schema=False
+    )
+    async def claude_passthrough(request: Request, path: str) -> StreamingResponse:
+        return await forward(request, "/" + path)
+
     @inference.api_route(
         "/{path:path}", methods=["GET", "POST", "PUT", "DELETE"], include_in_schema=False
     )
     async def passthrough(request: Request, path: str) -> StreamingResponse:
-        raw = await request.body()
-        url = request.url
-        return await claimed(
-            lambda: client.forward(
-                request.method, url.path, url.query, request.headers, raw or None
-            )
-        )
+        return await forward(request, request.url.path)
 
     app.include_router(public)
     app.include_router(admin)

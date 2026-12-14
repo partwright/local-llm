@@ -61,7 +61,8 @@ devices as `https://<machine>.<tailnet>.ts.net`, never to the internet (that wou
 or the LAN. Requests through serve carry `X-Forwarded-For` and must present the token in
 `token` in the state directory as `Authorization: Bearer` or `x-api-key`; local callers, the cluster relay
 included, need none. An Anthropic client points `ANTHROPIC_BASE_URL` at the URL with the token
-as its key. Claude Desktop ignores it: [claude-local](../../claude-local/docs/README.md).
+as its key; Claude Code and Desktop at `<URL>/claude` ([design](design.md)). Claude Desktop
+ignores the variable: [claude-local](../../claude-local/docs/README.md).
 
 ## Deploy
 

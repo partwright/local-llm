@@ -173,3 +173,21 @@ def normalize_responses_input(body: Json) -> None:
             continue  # an earlier turn's thinking, echoed back empty: nothing to replay
         kept.append(item)
     body["input"] = kept
+
+
+def flatten_tool_references(body: Json) -> int:
+    """Claude Code answers its ToolSearch with `tool_reference` parts, which Anthropic's API
+    expands into the tool; llama-server hands them to the chat template, which raises on any part
+    but text and media. The client already lists the loaded tool in `tools`, so a line naming it
+    loses nothing; returns how many parts it replaced."""
+    replaced = 0
+    for message in body.get("messages") or []:
+        for block in message.get("content") if isinstance(message.get("content"), list) else []:
+            parts = block.get("content") if isinstance(block, dict) else None
+            if not isinstance(parts, list):
+                continue
+            for i, part in enumerate(parts):
+                if isinstance(part, dict) and part.get("type") == "tool_reference":
+                    parts[i] = {"type": "text", "text": f"Tool {part.get('tool_name')} loaded."}
+                    replaced += 1
+    return replaced
