@@ -31,6 +31,8 @@ class ModelEntry:
     args: list[str] = field(default_factory=list)  # extra llama-server flags: sampling, effort
     files: list[RemoteFile] = field(default_factory=list)
     ready: bool = False  # every file downloaded and sha256-checked
+    # client effort -> one the chat template knows; Qwen4's has no `medium`
+    effort: dict[str, str] = field(default_factory=dict)
 
     def folder(self, models_root: Path) -> Path:
         return models_root / self.repo.split("/")[-1]
@@ -82,6 +84,13 @@ class Registry:
         async with self._lock:
             self._entries[name] = replace(self.get(name), ready=True)
             self._save()
+
+    async def set_effort(self, name: str, effort: dict[str, str]) -> ModelEntry:
+        async with self._lock:
+            entry = replace(self.get(name), effort=effort)
+            self._entries[name] = entry
+            self._save()
+            return entry
 
     async def remove(self, name: str) -> ModelEntry:
         async with self._lock:

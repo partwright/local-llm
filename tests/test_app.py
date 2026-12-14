@@ -18,7 +18,7 @@ FILES = {"q4/tiny.gguf": b"w" * 64, "engram.gguf_file": b"e" * 16}
 
 @pytest.fixture
 def env(tmp_path: Path) -> Iterator[tuple[TestClient, FakeLlama, str, Path]]:
-    fake = FakeLlama()
+    fake = FakeLlama(tmp_path / ".cache" / "slots")
     app = create_app(
         config(tmp_path),
         transport=httpx.MockTransport(fake),
@@ -122,6 +122,48 @@ def test_turn_pins_a_slot_saves_and_records_speed(env) -> None:
     assert group["model"] == "tiny" and group["turns"] == 2 and group["streams"] == 1
     assert group["decode_tokens_per_s"] == 40.0 and group["prompt_tokens_per_s"] == 400.0
     assert group["server"]["args"] == ["--temp", "1.0"]
+
+
+def test_third_conversation_starts_from_the_prefix_two_parted_at(env) -> None:
+    client, fake, _, root = env
+    add_tiny(client)
+
+    def chat(session: str) -> None:
+        system = {"role": "system", "content": "rules " * 600 + session + " more" * 300}
+        client.post(
+            "/v1/chat/completions",
+            json={"messages": [system, {"role": "user", "content": session}]},
+        )
+        client.post("/admin/unload")  # slots forget what they hold: every start is a restore
+
+    chat("first")
+    fake.calls.clear()
+    chat("second")  # parts from the first: a snapshot of what they share follows the turn
+    snapshots = root / ".cache" / "slots"
+    for _ in range(100):
+        if list(snapshots.glob("prefix-*.bin")):
+            break
+        time.sleep(0.02)
+    (snapshot,) = snapshots.glob("prefix-*.bin")
+    probe = fake.generations[-1]
+    assert probe["max_tokens"] == 1 and "first" not in probe["messages"][0]["content"]
+    assert len(probe["messages"][0]["content"]) < len("rules " * 600)
+    fake.calls.clear()
+    chat("third")
+    assert [a for _, a in fake.calls][:2] == ["restore", "save"]
+    assert fake.restored[-1] == snapshot.name
+
+
+def test_effort_set_per_model_reaches_the_server_renamed(env) -> None:
+    client, fake, _, root = env
+    add_tiny(client)
+    r = client.patch("/admin/models/tiny", json={"effort": {"medium": "high"}})
+    assert r.status_code == 200 and r.json()["effort"] == {"medium": "high"}
+    assert client.patch("/admin/models/nope", json={"effort": {}}).status_code == 404
+    body = {"messages": [{"role": "user", "content": "hi"}], "reasoning_effort": "medium"}
+    client.post("/v1/chat/completions", json=body)
+    assert fake.generations[-1]["reasoning_effort"] == "high"
+    assert '"medium": "high"' in (root / ".cache" / "models.json").read_text()
 
 
 def test_loaded_model_cannot_be_deleted_and_cache_clears(env) -> None:

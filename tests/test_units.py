@@ -7,7 +7,14 @@ from pathlib import Path
 
 from local_llm.auth import is_remote, presented_token
 from local_llm.config import Config
-from local_llm.conversation import conversation_key, normalize_responses_input
+from local_llm.conversation import (
+    conversation_key,
+    cut_prefix,
+    key_trace,
+    map_effort,
+    normalize_responses_input,
+    prefix_chain,
+)
 from local_llm.slots import SlotQueue, SlotStore
 
 
@@ -22,6 +29,95 @@ def test_conversation_key_counts_anthropic_system() -> None:
     assert conversation_key({"system": "a", "messages": msgs}) != conversation_key(
         {"system": "b", "messages": msgs}
     )
+
+
+def test_conversation_key_is_the_one_slot_files_were_saved_under() -> None:
+    body = {"system": "s", "messages": [{"role": "user", "content": "u"}]}
+    assert conversation_key(body) == "7fca6382e45f72ffa4e9f9341ffc104f.bin"
+
+
+def test_key_trace_marks_cache_control_per_block() -> None:
+    marked = {"type": "text", "text": "u", "cache_control": {"type": "ephemeral"}}
+    first = {
+        "system": [{"type": "text", "text": "s"}],
+        "messages": [{"role": "user", "content": [marked]}],
+    }
+    trace = key_trace(first)
+    system, user = trace.split(" | ")
+    assert len(system) == 6 and user.endswith("*")
+
+
+def test_effort_renamed_in_each_api_field() -> None:
+    table = {"medium": "high"}
+    anthropic = {"output_config": {"effort": "medium"}}
+    assert map_effort(anthropic, table) == ("medium", "high")
+    assert anthropic == {"output_config": {"effort": "high"}}
+    chat = {"reasoning_effort": "medium"}
+    map_effort(chat, table)
+    assert chat == {"reasoning_effort": "high"}
+    responses = {"reasoning": {"effort": "medium"}}
+    map_effort(responses, table)
+    assert responses == {"reasoning": {"effort": "high"}}
+    untouched = {"output_config": {"effort": "low"}}
+    assert map_effort(untouched, table) is None and untouched["output_config"]["effort"] == "low"
+
+
+def test_prefix_chain_shares_the_leading_chunks() -> None:
+    tools = [{"name": "Read", "description": "d" * 3000, "cache_control": {"type": "ephemeral"}}]
+    a = {
+        "tools": tools,
+        "system": "s" * 3000 + "session A" + "z" * 2000,
+        "messages": [{"role": "user", "content": "x"}],
+    }
+    b = {
+        "tools": [{k: v for k, v in tools[0].items() if k != "cache_control"}],
+        "system": "s" * 3000 + "session B" + "z" * 2000,
+        "messages": [{"role": "user", "content": "y"}],
+    }
+    ca, cb = prefix_chain(a), prefix_chain(b)
+    shared = next(i for i, (x, y) in enumerate(zip(ca, cb, strict=False)) if x != y)
+    assert shared == 5 and len(ca) == len(cb) == 7
+
+
+def test_match_starts_from_a_contained_prefix_and_reports_a_parting(tmp_path: Path) -> None:
+    store = SlotStore(tmp_path, cap_bytes=10**6)
+    for name, chain, tokens in [
+        ("short.bin", ["a", "b"], 50),
+        ("snap.bin", ["a", "b"], 10),
+        ("other.bin", ["a", "b", "c", "q"], 900),
+        ("gone.bin", ["a", "b", "c", "d"], 1),
+    ]:
+        if name != "gone.bin":  # evicted state, prefix left behind
+            (tmp_path / name).write_bytes(b"s")
+        store.remember(name, chain, tokens)
+    m = store.match(["a", "b", "c", "z"], min_chunks=2)
+    assert (m.start, m.start_chunks, m.diverges_at) == ("snap.bin", 2, 3)
+    assert store.match(["a", "y"], min_chunks=2).start is None
+
+
+def test_cut_prefix_ends_inside_the_system_prompt() -> None:
+    body = {
+        "tools": [{"name": "t"}],
+        "system": [{"type": "text", "text": "a" * 100}, {"type": "text", "text": "b" * 100}],
+        "messages": [{"role": "user", "content": "q"}],
+        "stream": True,
+        "id_slot": 1,
+    }
+    tools_len = len('[{"name": "t"}]') + 1
+    probe = cut_prefix(body, tools_len + 150)
+    assert probe is not None
+    assert [b["text"] for b in probe["system"]] == ["a" * 100, "b" * 50]
+    assert probe["messages"] == [{"role": "user", "content": "."}] and probe["max_tokens"] == 1
+    assert "stream" not in probe and "id_slot" not in probe
+    assert cut_prefix(body, 3) is None  # inside the tools
+
+
+def test_eviction_takes_the_prefix_along(tmp_path: Path) -> None:
+    store = SlotStore(tmp_path, cap_bytes=1)
+    (tmp_path / "old.bin").write_bytes(b"ss")
+    store.remember("old.bin", ["a"], 2)
+    store.evict()
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_conversation_key_none_without_prompt() -> None:

@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import threading
+from dataclasses import dataclass
 from pathlib import Path
 
 log = logging.getLogger(__name__)
+PREFIX_SUFFIX = ".prefix"  # beside a slot file: the prefix chain it starts with
 
 
 class SlotQueue:
@@ -49,6 +52,15 @@ class SlotQueue:
         self._latest.clear()
 
 
+@dataclass(frozen=True)
+class Match:
+    start: (
+        str | None
+    )  # a saved state whose whole prefix the request repeats; longest, then shortest
+    start_chunks: int
+    diverges_at: int  # most chunks shared with a state the request parts from
+
+
 class SlotStore:
     """Slot files under llama-server's --slot-save-path, LRU by mtime under a byte cap; an
     evicted conversation only pays a cold prefill."""
@@ -61,6 +73,43 @@ class SlotStore:
     def has(self, name: str) -> bool:
         return (self.dir / name).exists()
 
+    def _prefix(self, name: str) -> Path:
+        return self.dir / f"{name}{PREFIX_SUFFIX}"
+
+    def remember(self, name: str, chain: list[str], tokens: int) -> None:
+        """The prefix a saved state starts with, so a new conversation can start from it."""
+        self._prefix(name).write_text(json.dumps({"chain": chain, "tokens": tokens}))
+
+    def match(self, chain: list[str], min_chunks: int) -> Match:
+        """Where a new conversation can start, and whether another one parted from it."""
+        start: tuple[int, int, str] | None = None  # chunks, -tokens, name
+        diverges_at = 0
+        for p in self.dir.glob(f"*{PREFIX_SUFFIX}"):
+            name = p.name.removesuffix(PREFIX_SUFFIX)
+            try:
+                saved = json.loads(p.read_text())
+            except (OSError, ValueError) as e:
+                log.warning("unreadable prefix %s: %s", p.name, e)
+                continue
+            if not self.has(name):
+                continue
+            theirs: list[str] = saved["chain"]
+            shared = 0
+            for a, b in zip(chain, theirs, strict=False):
+                if a != b:
+                    break
+                shared += 1
+            if shared < min_chunks:
+                continue
+            if shared == len(theirs):  # its state ends inside this prompt, at a checkpoint
+                candidate = (shared, -saved["tokens"], name)
+                start = max(start, candidate) if start else candidate
+            else:
+                diverges_at = max(diverges_at, shared)
+        if start is None:
+            return Match(None, 0, diverges_at)
+        return Match(start[2], start[0], diverges_at)
+
     def touch(self, name: str) -> None:
         os.utime(self.dir / name)
 
@@ -72,4 +121,5 @@ class SlotStore:
                 victim = files.pop(0)
                 total -= victim.stat().st_size
                 victim.unlink()
+                self._prefix(victim.name).unlink(missing_ok=True)
                 log.info("evicted %s", victim.name)

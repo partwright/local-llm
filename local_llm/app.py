@@ -39,6 +39,10 @@ TOKEN_RULE = (
     "Callers through tailscale serve send the token from ~/.config/partlab/local-llm/token as "
     "`Authorization: Bearer <token>` or `x-api-key: <token>`; callers on this machine need none."
 )
+EFFORT_HELP = (
+    'Client effort renamed to one the chat template knows, such as {"medium": "high"}; '
+    "applied to output_config.effort, reasoning_effort and reasoning.effort"
+)
 DESCRIPTION = (
     "GGUF models on llama-server behind a slot proxy: each conversation's state is saved to SSD "
     "between turns, the weights load on the first request and unload after the idle time."
@@ -55,6 +59,11 @@ class AddModel(BaseModel):
         default_factory=list, description="Further split parts the model file names"
     )
     args: list[str] = Field(default_factory=list, description="Extra llama-server flags")
+    effort: dict[str, str] = Field(default_factory=dict, description=EFFORT_HELP)
+
+
+class SetEffort(BaseModel):
+    effort: dict[str, str] = Field(description=EFFORT_HELP)
 
 
 class LoadRequest(BaseModel):
@@ -90,6 +99,7 @@ class ModelView(BaseModel):
     model: str
     shard: str | None
     args: list[str]
+    effort: dict[str, str]
     loaded: bool
     download: Progress
 
@@ -161,7 +171,16 @@ def create_app(
         params = server_params(cfg, registry.get(name))
         speed.record(name, params, streams, timing)
 
-    turns = Turns(client, slots, store, record)
+    @asynccontextmanager
+    async def held() -> AsyncIterator[None]:
+        """Background work counts as a request: the server stays loaded until it ends."""
+        await supervisor.begin(cfg.default_model)
+        try:
+            yield
+        finally:
+            await supervisor.end()
+
+    turns = Turns(client, slots, store, record, cfg.prefix_min_chars, held)
     guard = Depends(TokenGuard(load_or_create_token(cfg.state / "token")))
 
     @asynccontextmanager
@@ -211,6 +230,7 @@ def create_app(
             model=entry.model,
             shard=entry.shard,
             args=entry.args,
+            effort=entry.effort,
             loaded=supervisor.loaded() and supervisor.model == entry.name,
             download=downloads.progress(entry),
         )
@@ -241,7 +261,9 @@ def create_app(
             commit = await hub.commit(req.repo, req.revision)
             paths = [req.model, *([req.shard] if req.shard else []), *req.extra_files]
             files = await hub.describe(req.repo, commit, paths)
-            entry = ModelEntry(req.name, req.repo, commit, req.model, req.shard, req.args, files)
+            entry = ModelEntry(
+                req.name, req.repo, commit, req.model, req.shard, req.args, files, effort=req.effort
+            )
             await registry.add(entry)
         except RegistryError as e:
             raise HTTPException(status_code=409, detail=str(e)) from e
@@ -254,6 +276,13 @@ def create_app(
     async def get_model(name: str) -> ModelView:
         try:
             return view(registry.get(name))
+        except RegistryError as e:
+            raise HTTPException(status_code=404, detail=str(e)) from e
+
+    @admin.patch("/models/{name}", summary="Set how client effort maps to the model's own")
+    async def set_effort(name: str, req: SetEffort) -> ModelView:
+        try:
+            return view(await registry.set_effort(name, req.effort))
         except RegistryError as e:
             raise HTTPException(status_code=404, detail=str(e)) from e
 
@@ -307,7 +336,12 @@ def create_app(
     async def generate(request: Request) -> StreamingResponse:
         body: dict[str, Any] = await request.json()
         url = request.url
-        return await claimed(lambda: turns.run(url.path, url.query, request.headers, body))
+
+        def run() -> Awaitable[Reply]:
+            effort = registry.get(supervisor.model).effort if supervisor.model else {}
+            return turns.run(url.path, url.query, request.headers, body, effort)
+
+        return await claimed(run)
 
     for path, what in GENERATION_PATHS.items():
         inference.add_api_route(

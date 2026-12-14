@@ -29,6 +29,7 @@ class Config:
     kv_type: str
     idle_unload_s: float
     slot_cache_gb: float
+    prefix_min_chars: int
 
     @property
     def upstream(self) -> str:
@@ -54,4 +55,5 @@ class Config:
             kv_type=server["kv_type"],
             idle_unload_s=server["idle_unload_minutes"] * 60,
             slot_cache_gb=server["slot_cache_gb"],
+            prefix_min_chars=server["prefix_min_chars"],
         )

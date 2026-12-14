@@ -24,22 +24,31 @@ def config(root: Path, idle_s: float = 900) -> Config:
         kv_type="q8_0",
         idle_unload_s=idle_s,
         slot_cache_gb=1,
+        prefix_min_chars=2048,
     )
 
 
 class FakeLlama:
     """Records what the proxy asks of llama-server; replies carry llama.cpp's timings."""
 
-    def __init__(self) -> None:
+    def __init__(self, slots_dir: Path | None = None) -> None:
         self.calls: list[tuple[str, str]] = []
         self.generations: list[dict] = []
+        self.slots_dir = slots_dir  # where a save writes its file, as --slot-save-path does
+        self.restored: list[str] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
         if path == "/health":
             return httpx.Response(200, json={"status": "ok"})
         if path.startswith("/slots/"):
-            self.calls.append((path, request.url.params["action"]))
+            action = request.url.params["action"]
+            self.calls.append((path, action))
+            if action == "restore":
+                self.restored.append(json.loads(request.content)["filename"])
+            if action == "save" and self.slots_dir:
+                self.slots_dir.mkdir(parents=True, exist_ok=True)
+                (self.slots_dir / json.loads(request.content)["filename"]).write_bytes(b"s")
             return httpx.Response(200, json={"n_saved": 7, "n_restored": 7})
         if path == "/v1/chat/completions":
             self.generations.append(json.loads(request.content))
