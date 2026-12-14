@@ -1,6 +1,7 @@
 """Claude's system prompt rewritten for the local model. Sections are keyed by XML tag path or
-Markdown heading; rules kept per client entrypoint and version replace them, and a request whose
-sections drifted from the version's recorded ones gets a report appended to its reply."""
+Markdown heading; rules kept per client entrypoint and version replace them, edit lines by pattern,
+and a request whose sections drifted from the version's recorded ones gets a report appended to its
+reply."""
 
 from __future__ import annotations
 
@@ -111,6 +112,10 @@ def client_of(header: str) -> tuple[str, str] | None:
     return entrypoint, ".".join(version.split(".")[:3])
 
 
+def _toml_pattern(s: str) -> str:
+    return f"'{s}'" if "'" not in s and "\n" not in s else _toml_str(s)
+
+
 def _toml_str(s: str) -> str:
     if "\n" not in s:
         return json.dumps(s, ensure_ascii=False)
@@ -139,11 +144,24 @@ class Rename:
         return re.sub(rf"\b{re.escape(self.old)}\b{skip}", self.new, text)
 
 
+@dataclass(frozen=True)
+class Edit:
+    """A regex over the whole system prompt, for text no section holds alone; a pattern, not a
+    copy, so a model name or path the app changes still matches."""
+
+    pattern: str
+    replacement: str  # literal; empty deletes
+
+    def apply(self, text: str) -> tuple[str, int]:
+        return re.subn(self.pattern, lambda _: self.replacement, text)
+
+
 @dataclass
 class Rules:
     sections: list[str]  # every key this version sends, in order
     replace: dict[str, Rule] = field(default_factory=dict)
     rename: Rename | None = None
+    edit: list[Edit] = field(default_factory=list)
 
     @staticmethod
     def load(path: Path) -> Rules:
@@ -155,6 +173,7 @@ class Rules:
                 for k, v in raw.get("replace", {}).items()
             },
             rename=Rename(**raw["rename"]) if "rename" in raw else None,
+            edit=[Edit(**e) for e in raw.get("edit", [])],
         )
 
     def dump(self, about: str) -> str:
@@ -165,6 +184,9 @@ class Rules:
             keep = ", ".join(_toml_str(k) for k in self.rename.keep)
             lines += ["", "[rename]", f"old = {_toml_str(self.rename.old)}"]
             lines += [f"new = {_toml_str(self.rename.new)}", f"keep = [{keep}]"]
+        for e in self.edit:
+            lines += ["", "[[edit]]", f"pattern = {_toml_pattern(e.pattern)}"]
+            lines.append(f"replacement = {_toml_str(e.replacement)}")
         for key, rule in self.replace.items():
             lines += ["", f"[replace.{_toml_str(key)}]"]
             lines.append(f"expected = {_toml_str(rule.expected)}")
@@ -202,9 +224,10 @@ class Drift:
     new: list[str]
     missing: list[str]
     changed: list[Changed]
+    unmatched: list[str] = field(default_factory=list)  # edit patterns that found nothing
 
     def __bool__(self) -> bool:
-        return bool(self.copied_from or self.new or self.missing or self.changed)
+        return bool(self.copied_from or self.new or self.missing or self.changed or self.unmatched)
 
     def markdown(self, max_distance: float, report: Path | None = None) -> str:
         out = [NOTE_MARK, ""]
@@ -218,6 +241,10 @@ class Drift:
             out.append("- New sections: " + ", ".join(f"`{k}`" for k in self.new))
         if self.missing:
             out.append("- Missing sections: " + ", ".join(f"`{k}`" for k in self.missing))
+        if self.unmatched:
+            out.append(
+                "- Edits that matched nothing: " + ", ".join(f"`{p}`" for p in self.unmatched)
+            )
         for c in self.changed:
             out += ["", f"`{c.key}` differs by {c.distance:.2f} (limit {max_distance:.2f}):"]
             diff = difflib.unified_diff(
@@ -321,6 +348,7 @@ class PromptRules:
 
         present: list[str] = []
         got: dict[str, list[str]] = {}
+        hits = [0] * len(rules.edit)
         for b in blocks:
             if not (isinstance(b, dict) and isinstance(b.get("text"), str)):
                 continue
@@ -331,6 +359,9 @@ class PromptRules:
                 if s.key in rules.replace:
                     got.setdefault(s.key, []).append(text[s.start : s.end])
             b["text"] = _replace(text, found, rules.replace)
+            for i, edit in enumerate(rules.edit):
+                b["text"], n = edit.apply(b["text"])
+                hits[i] += n
             if rules.rename:
                 b["text"] = rules.rename.apply(b["text"])
 
@@ -349,6 +380,7 @@ class PromptRules:
             new=[k for k in dict.fromkeys(present) if k not in listed],
             missing=[k for k in rules.sections if k not in seen],
             changed=changed,
+            unmatched=[e.pattern for e, n in zip(rules.edit, hits, strict=True) if not n],
         )
         stats = self._stats.setdefault(
             name,

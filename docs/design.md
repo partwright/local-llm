@@ -55,33 +55,9 @@
   request 13 times in 14 minutes. The client already adds the loaded tool to `tools`, so the
   route sends each part as `Tool <name> loaded.`; other `/claude/<path>` calls go to `/<path>`. A
   separate route keeps `/v1/messages` llama-server's own.
-- **`/claude` rewrites Claude's system prompt by rules.** Its first block is a billing header
-  whose version carries a per-conversation fingerprint (`2.1.345.3db`, `.825` in two captures),
-  so every conversation parted from every other right after the tools and no prefix snapshot
-  was ever made; the route drops it. The rest is cut into sections keyed by XML tag path (per
-  system block: `<computer_use>` opens in one and closes in the next) or `#`/`##` heading, and
-  `local_llm/prompt_rules/<entrypoint>/<version>.toml` replaces some: `product_information` and
-  `knowledge_cutoff` say Qwen4 in Claude's harness, policy sections go, and the owner's
-  personalization (`tools/AGENTS/anthropic/5-gen/prompt.template.md`, which Desktop never sends
-  here) takes the place of the Desktop sections it contradicts or of dropped ones: tone, asking,
-  verification, evidence, calculation, Markdown as the only document format, and the web tools
-  (webshot's shot first: a page as an image costs far fewer tokens than its DOM text), and the
-  owner's `{{user_context?}}`, which `dist.sh` fills from the lab's private config through
-  `tools/render_context.py`, so the serving Mac never holds the context file. Then `[rename]` swaps the word Claude for Qwen
-  everywhere but in product names ("Claude Code", "Claude desktop"), so a 3B-active model reads
-  its own name instead of mapping one to the other on every rule. Local paths in recorded texts
-  are masked to `<session>/...`, so a rules file names no machine and a new session drifts
-  nothing; a test fails one that does. Desktop's system prompt is 20% shorter. A version seen
-  first gets a copy of the latest one's rules in the state
-  directory. Each request is checked against the version's recorded sections: new and missing
-  keys, and a replaced section whose word-set Jaccard distance from the recorded text passes
-  `drift_max_distance`, still replaced. On a conversation's first turn the report is appended to
-  the reply as one more text block, and cut from the history the client sends back, since the
-  model never wrote it and the saved slot state lacks it; `logs/prompt_drift/` keeps it with the
-  request, and `tools/prompt_rules.py` refreshes a rules file from that request.
-- **Rules change in the explainers' loop.** Draft every replacement whole in the rules file; the
-  owner reviews the TOML and answers in a batch, a tone remark applies to every replacement, and
-  the file settles before the docs do.
+- **`/claude` rewrites Claude's system prompt by rules per client version**, so a prefix
+  snapshot can form and the model reads its own name and the owner's rules:
+  [design-prompt.md](design-prompt.md).
 - **A cutoff is typed into the model entry**, `cutoff` with a month range and its basis, since
   nothing at runtime shows it. Qwen publishes none for Qwen4 (checked 2026-12-14): estimates ran
   from 2025-08 (one community probe, unread) to 2026-11 (OpenRouter's unsourced gaps for earlier

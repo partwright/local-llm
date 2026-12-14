@@ -13,10 +13,11 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
   downloads, per-group token and time sums.
 - Images: each Qwen4 entry loads its vision projector (`--mmproj`), and each model reports its
   capabilities as llama-server runs it.
-- `/claude` rewrites Claude's system prompt by rules per client version (Desktop's 20% shorter,
+- `/claude` rewrites Claude's system prompt by rules per client version (Desktop's 23% shorter,
   Qwen4's own identity and cutoff, the owner's personalization and context, filled in at build,
-  in place of the sections they contradict, its own name in place of Claude's) and reports drift in the reply and
-  `GET /admin/prompt`.
+  in place of the sections they contradict, its own name in place of Claude's, no instructions
+  for the tools claude-local disables) by section and by regex edit, and reports drift in the
+  reply and `GET /admin/prompt`.
 - Each model entry can carry its training cutoff, a month range with its basis.
 - Ships as one self-contained LocalLLM.app (Python, packages, llama.cpp b12977) with
   `partlab deploy local-llm:work`; state stays in `~/.config/partlab/local-llm/`.

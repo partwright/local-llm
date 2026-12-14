@@ -11,6 +11,7 @@ from local_llm.prompt import (
     BUNDLED,
     LOCAL_PATH,
     NOTE_MARK,
+    Edit,
     PromptRules,
     Rename,
     Rule,
@@ -127,6 +128,20 @@ def test_rename_swaps_the_word_but_not_product_names_or_paths(tmp_path: Path) ->
     path = tmp_path / "r.toml"
     path.write_text(rules.dump("test"))
     assert Rules.load(path).rename == rename
+
+
+def test_edits_match_by_pattern_and_drift_when_one_finds_nothing(tmp_path: Path) -> None:
+    edits = [Edit(r"first \w+", "1st $1 \\1"), Edit(r"gone \d", "")]
+    rules = Rules(keys(TEXT), edit=edits)
+    path = tmp_path / "b" / "agent" / "2.1.1.toml"
+    path.parent.mkdir(parents=True)
+    path.write_text(rules.dump("test"))
+    assert Rules.load(path).edit == edits
+    prompt = PromptRules(tmp_path / "s", tmp_path / "logs", 0.1, tmp_path / "b")
+    b = body()
+    drift, note = prompt.rewrite(b)
+    assert "## one\n1st $1 \\1\n" in b["system"][0]["text"]
+    assert drift and drift.unmatched == [r"gone \d"] and note and r"`gone \d`" in note
 
 
 def test_changed_new_and_missing_sections_drift_and_still_replace(tmp_path: Path) -> None:
