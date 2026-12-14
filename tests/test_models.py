@@ -58,6 +58,20 @@ def test_hub_pins_describes_and_resumes(tmp_path: Path) -> None:
     asyncio.run(run())
 
 
+def test_hub_downloads_a_shared_file_once(tmp_path: Path) -> None:
+    async def run() -> None:
+        data = b"vision" * 100
+        fake = FakeHub({"mmproj.gguf": data})
+        hub = Hub(httpx.MockTransport(fake))
+        (f,) = await hub.describe("org/Repo-GGUF", "c0ffee", ["mmproj.gguf"])
+        dest = tmp_path / "mmproj.gguf"
+        await asyncio.gather(*(hub.fetch("org/Repo-GGUF", "c0ffee", f, dest, print) for _ in "ab"))
+        assert dest.read_bytes() == data and fake.downloads == 1
+        await hub.aclose()
+
+    asyncio.run(run())
+
+
 def test_hub_rejects_a_corrupt_download(tmp_path: Path) -> None:
     async def run() -> None:
         fake = FakeHub({"m.gguf": b"good"})

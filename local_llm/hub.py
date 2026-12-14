@@ -36,6 +36,8 @@ class Hub:
             follow_redirects=True,
             transport=transport,
         )
+        # models share files in one repo folder: two jobs on one file would append to one .part
+        self._locks: dict[Path, asyncio.Lock] = {}
 
     async def commit(self, repo: str, revision: str) -> str:
         resp = await self._http.get(f"/api/models/{repo}/revision/{revision}")
@@ -66,6 +68,12 @@ class Hub:
         self, repo: str, commit: str, file: RemoteFile, dest: Path, progress: Callable[[int], None]
     ) -> None:
         """Download to dest unless it is already there with the right sha256; resumes a .part."""
+        async with self._locks.setdefault(dest, asyncio.Lock()):
+            await self._fetch(repo, commit, file, dest, progress)
+
+    async def _fetch(
+        self, repo: str, commit: str, file: RemoteFile, dest: Path, progress: Callable[[int], None]
+    ) -> None:
         if dest.exists() and dest.stat().st_size == file.bytes:
             if await asyncio.to_thread(sha256_of, dest) == file.sha256:
                 progress(file.bytes)
