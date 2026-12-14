@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from local_llm.app import create_app
+from local_llm.prompt import BILLING, NOTE_MARK
 from tests.fakes import SLEEPER, FakeHub, FakeLlama, config
 
 REMOTE = {"X-Forwarded-For": "100.64.0.7"}
@@ -211,3 +212,34 @@ def test_projector_added_later_downloads_and_reaches_the_command(env) -> None:
     assert model["download"]["total_bytes"] == 88 and model["effort"] == {}
     assert (root / ".cache" / "models" / "Repo-GGUF" / "mmproj.gguf").exists()
     assert client.patch("/admin/models/tiny", json={"projector": "nope.gguf"}).status_code == 422
+
+
+def test_claude_route_rewrites_the_prompt_and_reports_drift_once(env) -> None:
+    client, fake, _, root = env
+    add_tiny(client)
+    header = f"{BILLING} cc_version=2.1.9999.abc; cc_entrypoint=local-agent;"
+    system = [
+        {"type": "text", "text": header},
+        {"type": "text", "text": "<refusal_handling>\nno\n</refusal_handling>\n"},
+    ]
+    user = {"role": "user", "content": "hi"}
+    r = client.post("/claude/v1/messages", json={"system": system, "messages": [user]})
+    sent = fake.generations[-1]
+    assert sent["system"] == [
+        {"type": "text", "text": "<refusal_handling>\nno\n</refusal_handling>\n"}
+    ]
+    note = r.json()["content"][-1]["text"]
+    assert note.startswith(NOTE_MARK) and "copied from `2.1.345`" in note
+    assert (root / ".cache" / "prompt_rules" / "local-agent" / "2.1.9999.toml").exists()
+
+    said = {
+        "role": "assistant",
+        "content": [{"type": "text", "text": "hello"}, r.json()["content"][-1]],
+    }
+    body = {"system": system, "messages": [user, said, {"role": "user", "content": "again"}]}
+    r = client.post("/claude/v1/messages", json=body)
+    assert "content" not in r.json()  # no note past the first turn
+    assert fake.generations[-1]["messages"][1]["content"] == [{"type": "text", "text": "hello"}]
+    (stats,) = client.get("/admin/prompt").json()
+    assert stats["rules"] == "local-agent/2.1.9999" and stats["requests"] == 2
+    assert stats["drifted"] == 2 and stats["drifting"] and stats["last_report"].endswith(".md")

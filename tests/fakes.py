@@ -25,6 +25,7 @@ def config(root: Path, idle_s: float = 900) -> Config:
         idle_unload_s=idle_s,
         slot_cache_gb=1,
         prefix_min_chars=2048,
+        drift_max_distance=0.1,
     )
 
 

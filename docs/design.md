@@ -55,3 +55,17 @@
   request 13 times in 14 minutes. The client already adds the loaded tool to `tools`, so the
   route sends each part as `Tool <name> loaded.`; other `/claude/<path>` calls go to `/<path>`. A
   separate route keeps `/v1/messages` llama-server's own.
+- **`/claude` rewrites Claude's system prompt by rules.** Its first block is a billing header
+  whose version carries a per-conversation fingerprint (`2.1.345.3db`, `.825` in two captures),
+  so every conversation parted from every other right after the tools and no prefix snapshot
+  was ever made; the route drops it. The rest is cut into sections keyed by XML tag path (per
+  system block: `<computer_use>` opens in one and closes in the next) or `#`/`##` heading, and
+  `local_llm/prompt_rules/<entrypoint>/<version>.toml` replaces some: Claude's persona and policy
+  sections go, `product_information` and `knowledge_cutoff` say Qwen4, 26% of Desktop's system
+  prompt in all. A version seen first gets a copy of the latest one's rules in the state
+  directory. Each request is checked against the version's recorded sections: new and missing
+  keys, and a replaced section whose word-set Jaccard distance from the recorded text passes
+  `drift_max_distance`, still replaced. On a conversation's first turn the report is appended to
+  the reply as one more text block, and cut from the history the client sends back, since the
+  model never wrote it and the saved slot state lacks it; `logs/prompt_drift/` keeps it with the
+  request, and `tools/prompt_rules.py` refreshes a rules file from that request.

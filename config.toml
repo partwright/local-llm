@@ -21,3 +21,10 @@ slot_cache_gb = 40
 # Conversations sharing at least this many leading characters (tools, system prompt) get a saved
 # snapshot of that prefix, so the next new one reads only what follows it.
 prefix_min_chars = 8192
+
+[claude]
+# The /claude route rewrites Claude's system prompt by rules per client version
+# (local_llm/prompt_rules/). A replaced section whose words differ from the recorded one by more
+# than this Jaccard distance (0 same words, 1 none shared) is still replaced, and the first reply
+# of the conversation gets a drift report appended.
+drift_max_distance = 0.1

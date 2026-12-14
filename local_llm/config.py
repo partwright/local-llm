@@ -30,6 +30,7 @@ class Config:
     idle_unload_s: float
     slot_cache_gb: float
     prefix_min_chars: int
+    drift_max_distance: float
 
     @property
     def upstream(self) -> str:
@@ -42,7 +43,7 @@ class Config:
         if override.exists():
             for table, values in tomllib.loads(override.read_text()).items():
                 raw.setdefault(table, {}).update(values)
-        proxy, server = raw["proxy"], raw["server"]
+        proxy, server, claude = raw["proxy"], raw["server"], raw["claude"]
         return Config(
             state=state,
             llama_server=llama_server,
@@ -56,4 +57,5 @@ class Config:
             idle_unload_s=server["idle_unload_minutes"] * 60,
             slot_cache_gb=server["slot_cache_gb"],
             prefix_min_chars=server["prefix_min_chars"],
+            drift_max_distance=claude["drift_max_distance"],
         )

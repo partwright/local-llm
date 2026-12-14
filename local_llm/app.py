@@ -21,6 +21,7 @@ from .downloads import Downloads, Progress
 from .hub import Hub, HubError
 from .launch import argv, server_params
 from .meter import Timing
+from .prompt import PromptRules, RulesStats, append_note, first_turn, strip_notes
 from .registry import Capability, ModelEntry, Registry, RegistryError
 from .slots import SlotQueue, SlotStore
 from .speed import Group, SpeedStats
@@ -159,6 +160,7 @@ def create_app(
     downloads = Downloads(hub, registry, storage.models_root)
     speed = SpeedStats(cfg.state / "speed.json")
     client = LlamaClient(cfg.upstream, cfg.state / "logs", transport)
+    prompt = PromptRules(cfg.state, cfg.state / "logs", cfg.drift_max_distance)
     slots = SlotQueue(cfg.slots)
     storage.slots_dir.mkdir(parents=True, exist_ok=True)  # llama-server will not create it
     store = SlotStore(storage.slots_dir, int(cfg.slot_cache_gb * 2**30))
@@ -352,6 +354,13 @@ def create_app(
     async def get_speed(model: str | None = None) -> list[Group]:
         return speed.summary(model)
 
+    @admin.get(
+        "/prompt",
+        summary="Claude prompt rules by client version: requests rewritten, drifted, last report",
+    )
+    async def get_prompt() -> list[RulesStats]:
+        return prompt.stats()
+
     @admin.post("/load", summary="Load a model now, or switch to another; 409 while busy")
     async def load(req: LoadRequest | None = None) -> Status:
         try:
@@ -372,12 +381,18 @@ def create_app(
 
     inference = APIRouter(tags=["inference"], dependencies=[guard])
 
-    async def start(request: Request, body: dict[str, Any], path: str) -> StreamingResponse:
+    async def start(
+        request: Request, body: dict[str, Any], path: str, note: str | None = None
+    ) -> StreamingResponse:
         query = request.url.query
 
-        def run() -> Awaitable[Reply]:
+        async def run() -> Reply:
             effort = registry.get(supervisor.model).effort if supervisor.model else {}
-            return turns.run(path, query, request.headers, body, effort)
+            reply = await turns.run(path, query, request.headers, body, effort)
+            if note is None or reply.status != 200:
+                return reply
+            stream = bool(body.get("stream"))
+            return Reply(reply.status, reply.headers, append_note(reply.chunks, note, stream))
 
         return await claimed(run)
 
@@ -386,10 +401,14 @@ def create_app(
 
     async def generate_claude(request: Request) -> StreamingResponse:
         body: dict[str, Any] = await request.json()
+        cut = strip_notes(body)
+        if cut:
+            log.info("%d drift reports cut from the history", cut)
         flattened = flatten_tool_references(body)
         if flattened:
             log.info("%d tool_reference parts sent as text", flattened)
-        return await start(request, body, "/v1/messages")
+        _, note = prompt.rewrite(body)
+        return await start(request, body, "/v1/messages", note if first_turn(body) else None)
 
     for path, what in GENERATION_PATHS.items():
         inference.add_api_route(
@@ -400,7 +419,7 @@ def create_app(
         f"{CLAUDE}/v1/messages",
         generate_claude,
         methods=["POST"],
-        summary="Anthropic Messages from Claude Code: ToolSearch's tool_reference parts as text",
+        summary="Anthropic Messages from Claude Code: system prompt by rules, tool_reference as text",
     )
 
     async def forward(request: Request, path: str) -> StreamingResponse:
