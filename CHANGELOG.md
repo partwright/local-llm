@@ -2,7 +2,7 @@
 
 ## Current state — 2026-12-14
 
-Qwen4-35B-A3B under llama-server on the work MacBook, behind a slot proxy, serving agent clients
+Qwen4-35B-A3B under llama-server on the second MacBook, behind a slot proxy, serving agent clients
 on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
 
 - One endpoint for OpenAI Chat, Responses and Anthropic Messages; the model loads on the first

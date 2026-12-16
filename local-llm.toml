@@ -1,6 +1,6 @@
 # What `partlab deploy local-llm:work` ships.
 
 [ship.work]
-about = "LocalLLM.app onto the work MacBook, its agents reinstalled"
+about = "LocalLLM.app onto the second MacBook, its agents reinstalled"
 host = "day"
 run = "ship.sh"

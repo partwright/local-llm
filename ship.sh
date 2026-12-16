@@ -3,7 +3,7 @@
 # its agents; install.sh waits for the restarted proxy's health.
 set -euo pipefail
 cd "$(dirname "$0")"
-# The ssh alias of the work MacBook; ~/.ssh/config holds the user and the key.
+# The ssh alias of the second MacBook; ~/.ssh/config holds the user and the key.
 HOST=day
 out=$PWD/.cache/build/dist
 

@@ -17,7 +17,7 @@ pods ──► Service ──► chisel pod ══ tunnel ═┘   (slot queue, 
 ## Run
 
 ```
-partlab deploy local-llm:work   # build LocalLLM.app here, rsync it to the work Mac, reinstall, health
+partlab deploy local-llm:work   # build LocalLLM.app here, rsync it to the second Mac, reinstall, health
 curl -X POST localhost:11434/admin/models -H 'Content-Type: application/json' -d @model.json
 ./check.sh                      # ruff, pyright, pytest against a fake llama-server; no model
 uv run python probes/restore.py # model loaded: PASS = llama-server reuses a restored slot
