@@ -8,7 +8,7 @@ mkdir -p "$OUT"
 
 # The build every number in docs/README.md was measured on.
 LLAMA_BUILD=b12977
-PYTHON=3.13
+PYTHON=3.14
 cache=$PWD/.cache/build
 
 command -v uv >/dev/null || { echo "uv not installed"; exit 77; }

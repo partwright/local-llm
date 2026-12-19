@@ -24,18 +24,18 @@ uv run python probes/restore.py # model loaded: PASS = llama-server reuses a res
 RELAY_NS=<namespace> ./relay.sh up   # only for pods: Docker running, kubectl logged in
 ```
 
-`model.json` names the model, its Hugging Face repo, revision, model file, optional `--shard`
-file, optional `projector` and llama-server flags; the Qwen4 entries are in `GET /admin/models`,
-each with the `capabilities` llama-server gives it. The projector is the image encoder llama.cpp
-keeps out of the model GGUF (`mmproj-F16.gguf`, 0.9 GB for Qwen4), loaded with `--mmproj`:
-without it the model reads text only, whatever its card says, and an image gets a 500. `PATCH
-/admin/models/<name>` with `{"projector": "..."}` adds one to a registered model; only the new
-file downloads; `{"cutoff": {"earliest", "latest", "basis"}}` records the training cutoff.
-`config.toml` sets the default model, slots, context, KV type, idle unload (15 min) and the slot cache budget; a
-`config.toml` in the state directory overrides it key by key and survives a redeploy. Restart
-the agent after editing it (`launchctl kickstart -k gui/$(id -u)/local-llm.proxy`).
-Logs: `logs/proxy.log` in the state directory (turns with their timings, loads, refusals), `server.log`
-(llama-server). Changing the KV type invalidates the slot files: `DELETE /admin/cache`.
+`model.json` names the model, its Hugging Face repo, revision, model file, optional `--shard` file,
+optional `projector` and llama-server flags; the Qwen4 entries are in `GET /admin/models`, each with
+the `capabilities` llama-server gives it. The projector is the image encoder llama.cpp keeps out of
+the model GGUF (`mmproj-F16.gguf`, 0.9 GB for Qwen4), loaded with `--mmproj`: without it the model
+reads text only, whatever its card says, and an image gets a 500. `PATCH /admin/models/<name>` with
+`{"projector": "..."}` adds one to a registered model; only the new file downloads; `{"cutoff":
+{"earliest", "latest", "basis"}}` records the training cutoff. `config.toml` sets the default model,
+slots, context, KV type, idle unload (15 min) and the slot cache budget; a `config.toml` in the
+state directory overrides it key by key and survives a redeploy. Restart the agent after editing it
+(`launchctl kickstart -k gui/$(id -u)/local-llm.proxy`). Logs: `logs/proxy.log` in the state
+directory (turns with their timings, loads, refusals), `server.log` (llama-server). Changing the KV
+type invalidates the slot files: `DELETE /admin/cache`.
 
 ## Endpoints
 
@@ -61,13 +61,13 @@ path is forwarded to llama-server as is.
   over total time; a mean of per-turn rates would weigh a 10-token reply like a 10k-token one.
   The price: history cannot be regrouped and per-turn spread is gone.
 
-**Access.** The proxy listens on loopback only. `tailscale serve` publishes it to tailnet
-devices as `https://<machine>.<tailnet>.ts.net`, never to the internet (that would be funnel)
-or the LAN. Requests through serve carry `X-Forwarded-For` and must present the token in
-`token` in the state directory as `Authorization: Bearer` or `x-api-key`; local callers, the cluster relay
-included, need none. An Anthropic client points `ANTHROPIC_BASE_URL` at the URL with the token
-as its key; Claude Code and Desktop at `<URL>/claude` ([design](design.md)). Claude Desktop
-ignores the variable: [claude-local](../../claude-local/docs/README.md).
+**Access.** The proxy listens on loopback only. `tailscale serve` publishes it to tailnet devices as
+`https://<machine>.<tailnet>.ts.net`, never to the internet (that would be funnel) or the LAN.
+Requests through serve carry `X-Forwarded-For` and must present the token in `token` in the state
+directory as `Authorization: Bearer` or `x-api-key`; local callers, the cluster relay included, need
+none. An Anthropic client points `ANTHROPIC_BASE_URL` at the URL with the token as its key; Claude
+Code and Desktop at `<URL>/claude` ([design](design.md)). Claude Desktop ignores the variable:
+[claude-local](../../claude-local/docs/README.md).
 
 ## Deploy
 
@@ -76,7 +76,7 @@ ignores the variable: [claude-local](../../claude-local/docs/README.md).
 the proxy and waits for `/health`. A host gets an app, never a checkout: nothing to `uv sync`, no
 Homebrew llama.cpp to upgrade under the measurements.
 
-- **Inside LocalLLM.app** (~97 MB): uv's standalone CPython 3.13 without tkinter, idle and tests;
+- **Inside LocalLLM.app** (~97 MB): uv's standalone CPython 3.14 without tkinter, idle and tests;
   the locked runtime packages under `Resources/app/site`; the proxy, compiled at build since the
   app must not write into itself; llama.cpp's own macOS release at `b12977`, the build every
   number here was measured on, whose dylibs load through `@loader_path`. Without a bundled
