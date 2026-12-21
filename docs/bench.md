@@ -29,6 +29,11 @@ python3 probes/bench/bench.py summary <trajectories> <out dir>/*.jsonl --diff
 - **The turn's context rides on the last user message**, not on system messages: Qwen's templates
   put the tools after the system text, so context there would split the prefix.
 - `--memory-in-prefix` moves alisa's memory into the prefix: it changes only when written.
+- `--state` keeps each conversation in the slot, restored only at its start: every request appends
+  to the last, the earlier turns whole with their calls and outputs, and of the context only the
+  clock and what changed (timers, single lamp lines). The history is gpt's, so the slot parts from
+  it at the previous answer, which is prefilled again; a model's own answers would match.
+- `--examples FILE` appends alisa's few-shot examples to the instructions, inside the prefix.
 - Hosted search becomes a `web_search` function tool. Sampling is Qwen's non-thinking default for
   every model; `chat_template_kwargs` turns thinking off per family (Qwen4 needs `reasoning_effort:
   off` as well, or its template raises on the conflict).

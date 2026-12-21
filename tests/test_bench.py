@@ -51,3 +51,28 @@ def test_hosted_search_becomes_a_function_tool() -> None:
     prompt = {"tools": [{"type": "web_search"}, {"name": "set_lamp", "parameters": {}}]}
     names = [t["function"]["name"] for t in bench.tools_of(prompt)]
     assert names == ["web_search", "set_lamp"]
+
+
+def _row(heard: str, lamps: str, turn: list[dict]) -> dict:
+    now = f"Сейчас 2026-12-21 17:29.\nТаймеров нет.\n{lamps}"
+    items = [{"role": "system", "content": MEMORY}, {"role": "system", "content": now}]
+    return {"heard": heard, "input": [*items, {"role": "user", "content": heard}], "turn": turn}
+
+
+def test_a_conversation_only_appends() -> None:
+    call = {"type": "function_call", "call_id": "c1", "name": "set_lamp", "arguments": "{}"}
+    done = {"type": "function_call_output", "call_id": "c1", "output": "Принято."}
+    said = {"role": "assistant", "content": [{"type": "output_text", "text": "Принято."}]}
+    rows = [
+        _row("Выключи свет", "Лампы:\nOffice: включено", [call, done, said]),
+        _row("Как дела", "Лампы:\nOffice: включено", [said]),
+        _row("Включи", "Лампы:\nOffice: выключено", [said]),
+    ]
+    (first, _), (second, _), (third, _) = bench.conversation("SYS", rows)
+    assert second[: len(first)] == first
+    assert third[: len(second)] == second
+    assert [m["role"] for m in second[2:]] == ["assistant", "tool", "assistant", "user"]
+    assert second[2]["tool_calls"][0]["function"]["name"] == "set_lamp"
+    # Unchanged lamps are not repeated; changed ones are.
+    assert second[-1]["content"] == "Сейчас 2026-12-21 17:29.\n\nКак дела"
+    assert third[-1]["content"] == "Сейчас 2026-12-21 17:29.\nЛампы:\nOffice: выключено\n\nВключи"
