@@ -10,12 +10,14 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
+from .asr.speech import Settings as SpeechSettings
 from .catalogue import Settings as CatalogueSettings
 from .plugins import Kind
 
 OVERRIDE = "config.toml"  # in the state directory; its keys win over the platform's and defaults
 PLATFORMS = "platforms"  # beside the bundled config.toml: one overlay per host kind
 SEAMS = {kind.value for kind in Kind}
+ASR, RECOGNISERS = "asr", "recognisers"
 
 
 class PlatformError(ValueError):
@@ -34,10 +36,21 @@ def default_platform() -> str:
 
 def merge(raw: dict[str, Any], layer: dict[str, Any]) -> None:
     """A later layer's tables over `raw`, key by key; a seam table that names `use` picks
-    another implementation, so it replaces the earlier table whole instead of mixing options."""
+    another implementation, so it replaces the earlier table whole instead of mixing options.
+    [asr.recognisers.<name>] follow the same rule one by one; [asr]'s other keys, the
+    postprocess list among them, replace the earlier value."""
     for table, values in layer.items():
         if table in SEAMS and "use" in values:
             raw[table] = dict(values)
+        elif table == ASR:
+            asr = raw.setdefault(ASR, {})
+            for key, value in values.items():
+                if key == RECOGNISERS:
+                    named = asr.setdefault(RECOGNISERS, {})
+                    for name, t in value.items():
+                        named[name] = dict(t) if "use" in t else {**named.get(name, {}), **t}
+                else:
+                    asr[key] = value
         else:
             raw.setdefault(table, {}).update(values)
 
@@ -98,6 +111,7 @@ class Config:
     seams: dict[str, dict[str, Any]] = field(default_factory=dict)  # [<kind>] tables as merged
     models: dict[str, dict[str, Any]] = field(default_factory=dict)  # [models.<name>] as written
     catalogue: CatalogueSettings = field(default_factory=CatalogueSettings)
+    asr: SpeechSettings = field(default_factory=SpeechSettings)
 
     @property
     def defaults(self) -> Server:
@@ -153,4 +167,5 @@ class Config:
             seams={kind: raw[kind] for kind in SEAMS if kind in raw},
             models=raw.get("models", {}),
             catalogue=CatalogueSettings.from_table(raw.get("catalogue", {}), defaults.parent),
+            asr=SpeechSettings.from_table(raw.get(ASR, {}), defaults.parent),
         )

@@ -26,3 +26,25 @@ args = ["--jinja", "--no-webui"]
 # total says no thread runs past it, so it skips a second, i8mm copy of Q8 weights. Equal threads.
 GGML_KLEIDIAI_SME = "4"
 GGML_TOTAL_THREADS = "4"
+
+[asr]
+default = "tinyasr"
+
+[asr.recognisers.gigaam]
+# 20 s of speech in 0.41 s at 4 threads on the S26 Ultra, 0.55 s at 1 (anketa, 2026-12-14).
+use = "sherpa-onnx"
+model = "gigaam-v4"
+threads = 4
+
+[asr.recognisers.tinyasr]
+# coderote's default: Telegram's streaming model, GPL-3.0, so only as its own process.
+use = "pipe"
+model = "tinyasr-en-ru-uk"
+# The packaging fills in where tinyasr-pipe lies (coderote ships it as libtinyasr.so in jniLibs).
+command = ""
+languages = ["ru", "en"]
+# Of several languages, the one assumed until the first pick: starting in uk turned sherpa's
+# Russian clip all Ukrainian (coderote, 2026-12-18).
+start = "ru"
+# Two big cores on the S26 Ultra; the helper caps itself at those.
+threads = 4

@@ -6,3 +6,13 @@ use = "metal"
 
 [catalogue]
 vetted = "platforms/catalogue/mac.toml"
+
+[asr]
+default = "gigaam"
+
+[asr.recognisers.gigaam]
+# Local transcription for alisa and the Mac's own clients: GigaAM, Russian and English with
+# punctuation.
+use = "sherpa-onnx"
+model = "gigaam-v4"
+threads = 4

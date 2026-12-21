@@ -1,0 +1,254 @@
+"""Speech on the server: named recognisers built from `[asr.recognisers.<name>]`, each loaded by
+the first utterance and released after `idle_unload_seconds` without one, and the postprocess
+list every text passes through in order."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, TypedDict
+
+import httpx
+
+from ..downloads import Progress
+from ..hub import Hub
+from ..plugins import Kind, Plugins, build_list, build_named
+from .models import FOLDER as MODELS_FOLDER
+from .models import Downloads, ModelFiles, Pins
+from .protocols import Fixed, Postprocess, Recogniser, Span, Utterance
+
+log = logging.getLogger(__name__)
+KEYS = {"models", "idle_unload_seconds", "default", "recognisers", "postprocess"}
+
+
+class SpeechError(ValueError):
+    pass
+
+
+class UnknownRecogniser(SpeechError):
+    pass
+
+
+class Busy(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class Settings:
+    """[asr] in config.toml."""
+
+    models: Path | None = None
+    idle_unload_s: float = 30.0
+    default: str = ""
+    recognisers: dict[str, dict[str, Any]] = field(default_factory=dict)
+    postprocess: list[dict[str, Any]] = field(default_factory=list)
+
+    @staticmethod
+    def from_table(table: dict[str, Any], base: Path) -> Settings:
+        unknown = table.keys() - KEYS
+        if unknown:
+            raise SpeechError(f"[asr]: unknown {sorted(unknown)}")
+        models = table.get("models") or None
+        return Settings(
+            models=models and base / models,  # an absolute path stays as it is
+            idle_unload_s=float(table.get("idle_unload_seconds", Settings.idle_unload_s)),
+            default=table.get("default", ""),
+            recognisers=dict(table.get("recognisers", {})),
+            postprocess=list(table.get("postprocess", [])),
+        )
+
+
+class RecogniserState(TypedDict):
+    name: str
+    model: str | None  # None: built in code, its files its own business
+    downloaded: bool | None
+    loaded: bool
+    utterances: int
+    total_bytes: int
+    bytes_on_disk: int
+    download: Progress | None
+
+
+@dataclass
+class _Held:
+    recogniser: Recogniser
+    model: ModelFiles | None
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    loaded: bool = False
+    utterances: int = 0
+    release: asyncio.Task[None] | None = None
+
+
+def chain(steps: list[Postprocess], text: str) -> Fixed:
+    """Every step over the last one's text; an earlier span moves with the text before it and
+    goes when a later step replaces its stretch."""
+    spans: list[Span] = []
+    for step in steps:
+        fixed = step.apply(text)
+        moved = []
+        for old in spans:
+            shift, kept = 0, True
+            for new in fixed.spans:
+                start = new.start - shift  # where it began in the text before this step
+                end = start + len(new.heard)
+                if end <= old.start:
+                    shift += (new.end - new.start) - len(new.heard)
+                elif start < old.end:
+                    kept = False
+            if kept:
+                moved.append(Span(old.start + shift, old.end + shift, old.heard, old.sound))
+        spans = sorted([*moved, *fixed.spans], key=lambda s: s.start)
+        text = fixed.text
+    return Fixed(text, tuple(spans))
+
+
+def _under(state: Path, table: dict[str, Any]) -> dict[str, Any]:
+    """A postprocess's relative `path` lies in the state directory, beside the rest of its
+    state, so a deploy that replaces the app keeps the owner's file."""
+    path = table.get("path")
+    if not isinstance(path, str) or not path:
+        return table
+    return {**table, "path": str(state / Path(path).expanduser())}
+
+
+class Speech:
+    def __init__(
+        self,
+        settings: Settings,
+        state: Path,
+        plugins: Plugins | None = None,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        """Raises when a table names no recogniser that loads or an option it does not take;
+        a model not downloaded fails only its own utterances. `transport` stands in for the
+        model hosts in tests; downloads reach only the pins file's hosts, Silero's GitHub among
+        them, which the GGUF hub never needs."""
+        plugins = plugins or Plugins()
+        self.settings = settings
+        self._pins = Pins.load(settings.models) if settings.models else Pins((), {})
+        self._root = state / MODELS_FOLDER
+        self._hub = Hub(transport, self._pins.hosts)
+        self.downloads = Downloads(self._hub)
+        context = {"state": state}
+        tables = {n: self._with_model(n, t) for n, t in settings.recognisers.items()}
+        built = build_named(Kind.RECOGNISER, tables, "asr.recognisers", context)
+        self._held = {name: _Held(r, tables[name].get("model")) for name, r in built.items()}
+        for name, recogniser in (plugins.recognisers or {}).items():
+            self._held[name] = _Held(recogniser, None)  # from code: wins over config's
+        if plugins.postprocess is not None:
+            self.postprocess = list(plugins.postprocess)
+        else:
+            steps = [_under(state, t) for t in settings.postprocess]
+            self.postprocess = build_list(Kind.POSTPROCESS, steps, "[asr] postprocess", context)
+        if settings.default and settings.default not in self._held:
+            raise SpeechError(f"[asr] default = {settings.default!r}: no such recogniser")
+
+    def replacements(self) -> Path | None:
+        """The owner's replacement list: the first wordfix's file, if one has a file."""
+        from .wordfix import WordFix
+
+        return next((p.path for p in self.postprocess if isinstance(p, WordFix) and p.path), None)
+
+    def _with_model(self, name: str, table: dict[str, Any]) -> dict[str, Any]:
+        """`model`, a name in the pins file, becomes its files; a recogniser without one keeps
+        its own."""
+        if "model" not in table:
+            return table
+        if not isinstance(table["model"], str):
+            raise SpeechError(f"[asr.recognisers.{name}] model: a name in the speech models file")
+        return {**table, "model": self._pins.files(table["model"], self._root)}
+
+    def names(self) -> list[str]:
+        return list(self._held)
+
+    def held(self, name: str | None) -> _Held:
+        name = name or self.settings.default
+        if name not in self._held:
+            known = ", ".join(self._held) or "none configured"
+            raise UnknownRecogniser(f"no recogniser {name!r}; known: {known}")
+        return self._held[name]
+
+    async def open(self, name: str | None, words: tuple[str, ...] = ()) -> Utterance:
+        """An utterance on the recogniser, loading it first if it is down."""
+        held = self.held(name)
+        async with held.lock:
+            if held.release:
+                held.release.cancel()
+                held.release = None
+            if held.model:
+                held.model.require()
+            utterance = await asyncio.to_thread(held.recogniser.start, words)
+            held.loaded = True
+            held.utterances += 1
+            return utterance
+
+    async def done(self, name: str | None, utterance: Utterance) -> None:
+        held = self.held(name)
+        try:
+            await asyncio.to_thread(utterance.close)
+        finally:
+            async with held.lock:
+                held.utterances -= 1
+                if not held.utterances and held.loaded:
+                    held.release = asyncio.create_task(self._release(held))
+
+    async def _release(self, held: _Held) -> None:
+        await asyncio.sleep(self.settings.idle_unload_s)
+        async with held.lock:
+            if held.utterances or not held.loaded:
+                return
+            await asyncio.to_thread(held.recogniser.close)
+            held.loaded, held.release = False, None
+            log.info("recogniser released after %.0f s idle", self.settings.idle_unload_s)
+
+    def fix(self, text: str) -> Fixed:
+        return chain(self.postprocess, text)
+
+    def state(self, name: str) -> RecogniserState:
+        held = self.held(name)
+        model = held.model
+        return RecogniserState(
+            name=name,
+            model=model.id if model else None,
+            downloaded=not model.missing() if model else None,
+            loaded=held.loaded,
+            utterances=held.utterances,
+            total_bytes=model.total if model else 0,
+            bytes_on_disk=model.bytes_on_disk() if model else 0,
+            download=self.downloads.progress(model) if model else None,
+        )
+
+    def download(self, name: str) -> RecogniserState:
+        model = self._model_of(name)
+        self.downloads.start(model)
+        return self.state(name)
+
+    async def remove(self, name: str) -> int:
+        """Deletes the recogniser's model files, releasing it first; Busy while in use."""
+        model = self._model_of(name)
+        users = [h for h in self._held.values() if h.model and h.model.id == model.id]
+        for held in users:
+            async with held.lock:
+                if held.utterances:
+                    raise Busy(f"model {model.id} is in use")
+                if held.loaded:
+                    await asyncio.to_thread(held.recogniser.close)
+                    held.loaded = False
+        return await self.downloads.remove(model)
+
+    def _model_of(self, name: str) -> ModelFiles:
+        held = self.held(name)
+        if held.model is None:
+            raise SpeechError(f"recogniser {name!r} came from code; its files are its own")
+        return held.model
+
+    async def aclose(self) -> None:
+        await self._hub.aclose()
+        for held in self._held.values():
+            if held.release:
+                held.release.cancel()
+            if held.loaded:
+                await asyncio.to_thread(held.recogniser.close)
+                held.loaded = False

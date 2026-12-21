@@ -1,0 +1,78 @@
+# Speech
+
+Recognisers run in the server, so the phone's dictation, alisa and any Mac client share one set
+of models, one download path and one replacement list. The microphone, framing and the preview
+line stay in the client (coderote).
+
+## Why on the server
+
+- **One registry and download path**: speech models are pinned like GGUFs, every file with its
+  size and sha256 in [`platforms/speech/models.toml`](../platforms/speech/models.toml) (coderote's
+  pins, generated from its Kotlin catalogues), fetched through the hub into the state's
+  `speech/<model>/`; a file takes its name only once its hash matches, so a cut download resumes.
+  Downloads reach only that file's `hosts`: Silero comes from GitHub, which the GGUF hub never
+  needs.
+- **The loopback costs little** (measured below): 1.2 ms a frame at the median, against 100 ms of
+  audio a frame.
+- **The cost**: on the phone, the server down means no dictation, a failure mode the in-process
+  Kotlin recognisers lack.
+
+## The contract
+
+[`asr/protocols.py`](../local_llm/asr/protocols.py) mirrors coderote's `SpeechToText`:
+`Recogniser.start(words) -> Utterance`, `accept(samples) -> str` the whole text so far (which
+may rewrite its open tail), `finish()`, `close()`. Samples are `array('f')`, 16 kHz mono, no
+numpy. A `Postprocess.apply(text) -> Fixed` returns the text and the spans it replaced; the
+`[asr] postprocess` list runs in order, and a later step's replacement moves or drops an earlier
+step's spans.
+
+- **Named recognisers**: `[asr.recognisers.<name>]`, each a `use` table; `model` names a pinned
+  model and becomes its files. A later layer's table with `use` replaces that recogniser, without
+  it tunes options; the postprocess list is replaced whole. `Plugins(recognisers=...)` from code
+  wins by name; `Plugins(postprocess=...)` replaces the list. A constructor that takes `state`
+  gets the state directory; a postprocess's relative `path` lies there.
+- **Load on demand, release when idle**: a recogniser loads with its first utterance and frees
+  its model `idle_unload_seconds` (30) after its last. coderote freed GigaAM's 240 MB after each
+  dictation; a load costs 0.65-0.72 s on the Mac, so a dictation within the window skips it.
+- **`sherpa-onnx`**: GigaAM v4 offline with Silero cutting parts at 0.3 s pauses, at most 20 s,
+  each recognised while the next is spoken. Words (config plus a stream's `word` parameters) are
+  spelled in GigaAM's pieces from `tokens.txt` by merge rank, each also capitalised; any word
+  switches the decoder from greedy to `modified_beam_search` until the next load. Optional
+  dependency: the `asr` extra, imported only at load.
+- **`pipe`**: tinyasr-pipe's protocol, one process an utterance (`ready`, then u32 count + f32
+  frames in, a line of whole text per frame out, count 0 ends), so a GPL model stays out of this
+  process. argv: `command`, the model's files in pinned order, `languages`, `start`, `threads`.
+
+## Routes
+
+- `WS /v1/audio/stream?recogniser=<name>&word=<w>`: binary frames of f32 LE in; per frame JSON
+  `{"text", "done", "spans"}` after postprocess; the text frame `finish` ends with `done: true`;
+  an error is `{"error"}` then a close (1008 for the client's fault, 1011 for the server's).
+  Tailnet callers need the token in the handshake headers.
+- `POST /v1/audio/transcriptions`: OpenAI's multipart (`file`, `model` = recogniser name,
+  `response_format` json or text). WAV, 16-bit PCM or f32 at any rate and channel count: mixed to
+  mono, resampled linearly to 16 kHz in plain Python (no resampler wheel known for Android's
+  CPython; speech is band-limited far below either rate), fed in 1 s frames.
+- `GET /admin/recognisers`: each one's model, downloaded, loaded, bytes, download progress;
+  `POST /admin/recognisers/<name>/download`; `DELETE /admin/recognisers/<name>` (409 in use).
+- `/admin/replacements`: the wordfix list, `GET` entries, `POST` heard forms onto a spelling,
+  `PUT /<canonical>` a line in place, `DELETE /<canonical>?heard=` forms or the line, `POST
+  /reset` back to the seed.
+
+## Measured
+
+M1 Pro, 32 GB (not the serving Mac), 2026-12-21, sherpa-onnx 2.0.4, GigaAM v4 int8 at 4 threads, sherpa's Russian test
+clip (11.29 s of Pushkin), proxy on a spare port over a temp state;
+`.cache/local-llm/verify/asr/stream_latency.py` in the lab sends 113 frames of 0.1 s, each after
+the last reply (not at speech pace), three runs, and times the same frames through `Sherpa`
+in-process. Two runs agreed within 0.2 ms at the median.
+
+| path                 | median  | p95      | max    |
+|----------------------|---------|-------------|--------|
+| WebSocket, loopback  | 1.51 ms | 9.8-10.0 ms | 173 ms |
+| in-process `accept`  | 0.28 ms | 0.38 ms     | 137 ms |
+
+The max is a frame that closes a part, which decodes it. `finish`: 43-51 ms over the socket,
+33-34 ms in-process. Same text both ways; one word split ("Ни чьих" for "Ничьих"), the rest right. A whole-file transcription: 1.00 s
+cold (0.72 s of it the load), 0.24 s warm, 47x realtime; a stereo 44.1 kHz copy gives the same
+text. Not measured yet: the phone, and tinyasr through `pipe` on the server.

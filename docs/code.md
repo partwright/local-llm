@@ -22,6 +22,11 @@ One responsibility a module in `local_llm/`; `app.py` only wires them into route
 | `plugins.py`                            | seams: a config `use` table or a code instance picks each one's implementation    |
 | `budget.py`                             | the `budget` seam: Metal's working set, a share of `MemTotal`, or a fixed size    |
 | `asr/wordfix.py`, `asr/listed.py`       | the `wordfix` postprocess: the replacement list, its matching, line-by-line edits |
+| `asr/speech.py`                         | named recognisers: load on demand, idle release; the postprocess chain            |
+| `asr/sherpa.py`, `asr/pieces.py`        | GigaAM through sherpa-onnx with Silero parts; words spelled as hotword pieces     |
+| `asr/pipe.py`                           | a recogniser in a helper process on tinyasr-pipe's protocol                       |
+| `asr/models.py`                         | pinned speech models, their downloads into the state's `speech/`                  |
+| `asr/audio.py`, `asr/routes.py`         | frames and WAV files to 16 kHz mono; the stream, transcription and admin routes   |
 | `storage.py`                            | disk use and removal                                                              |
 | `meter.py`, `speed.py`                  | timings of one reply; the log and its summaries                                   |
 | `auth.py`, `config.py`                  | the token rule; `config.toml` under its platform overlay and the state's override |

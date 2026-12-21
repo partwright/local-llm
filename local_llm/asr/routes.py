@@ -1,0 +1,247 @@
+"""Speech over HTTP: a WebSocket stream of frames, OpenAI's transcription of a whole file, the
+recognisers' models and the replacement list. Same token rule as every other route."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from typing import Annotated, Any
+
+from fastapi import (
+    APIRouter,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    UploadFile,
+    WebSocket,
+    WebSocketDisconnect,
+    status,
+)
+from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel, Field
+
+from . import listed
+from .audio import AudioError, frame, to_speech
+from .models import ModelError, NotDownloaded
+from .protocols import RATE, Fixed, Samples, Utterance
+from .speech import Busy, RecogniserState, Speech, SpeechError, UnknownRecogniser
+
+log = logging.getLogger(__name__)
+FINISH = "finish"  # the text frame that ends a stream
+FILE_FRAME = RATE  # samples a whole file is fed in, under any helper's frame limit
+JSON, TEXT = "json", "text"
+
+
+class Freed(BaseModel):
+    freed_bytes: int
+
+
+class SpanOut(BaseModel):
+    start: int
+    end: int
+    heard: str
+    sound: bool = Field(description="Matched by sound, not a listed form")
+
+
+class Transcription(BaseModel):
+    text: str
+    spans: list[SpanOut] = Field(description="Stretches the postprocess replaced")
+
+
+class Replacement(BaseModel):
+    canonical: str = Field(description="The spelling written")
+    heard: list[str] = Field(description="How a recogniser hears it")
+
+
+def out(fixed: Fixed, done: bool) -> dict[str, Any]:
+    spans = [
+        {"start": s.start, "end": s.end, "heard": s.heard, "sound": s.sound} for s in fixed.spans
+    ]
+    return {"text": fixed.text, "done": done, "spans": spans}
+
+
+def feed(utterance: Utterance, samples: Samples) -> str:
+    for at in range(0, len(samples), FILE_FRAME):
+        utterance.accept(samples[at : at + FILE_FRAME])
+    return utterance.finish()
+
+
+def router(speech: Speech, guard: Any) -> APIRouter:
+    """Routes over `speech`; `guard` is the token dependency."""
+    api = APIRouter(tags=["speech"], dependencies=[guard])
+
+    @api.websocket("/v1/audio/stream")
+    async def stream(
+        ws: WebSocket,
+        recogniser: str | None = None,
+        word: Annotated[list[str] | None, Query()] = None,
+    ) -> None:
+        """Binary frames of f32 LE mono 16 kHz in; per frame, the whole text so far as JSON
+        {text, done, spans}; the text frame `finish` ends with done; an error is a JSON
+        {error} and a close."""
+        await ws.accept()
+        try:
+            utterance = await speech.open(recogniser, tuple(word or ()))
+        except (UnknownRecogniser, NotDownloaded) as e:
+            return await fail(ws, str(e), status.WS_1008_POLICY_VIOLATION)
+        except Exception as e:  # a library's load failure: the client hears why
+            log.exception("recogniser %s failed to start", recogniser)
+            return await fail(ws, f"recogniser failed to start: {e}", status.WS_1011_INTERNAL_ERROR)
+        try:
+            await run(ws, utterance)
+        finally:
+            await asyncio.shield(speech.done(recogniser, utterance))
+
+    async def run(ws: WebSocket, utterance: Utterance) -> None:
+        while True:
+            try:
+                message = await ws.receive()
+            except WebSocketDisconnect:
+                return
+            if message["type"] == "websocket.disconnect":
+                return
+            try:
+                if message.get("bytes") is not None:
+                    text = await asyncio.to_thread(utterance.accept, frame(message["bytes"]))
+                    await ws.send_json(out(speech.fix(text), False))
+                elif message.get("text") == FINISH:
+                    text = await asyncio.to_thread(utterance.finish)
+                    await ws.send_json(out(speech.fix(text), True))
+                    return await ws.close()
+                else:
+                    return await fail(
+                        ws, f"text frames: only {FINISH!r}", status.WS_1003_UNSUPPORTED_DATA
+                    )
+            except AudioError as e:
+                return await fail(ws, str(e), status.WS_1003_UNSUPPORTED_DATA)
+            except WebSocketDisconnect:
+                return
+            except Exception as e:  # the recogniser broke mid-utterance: a helper died
+                log.exception("recognition failed")
+                return await fail(ws, f"recognition failed: {e}", status.WS_1011_INTERNAL_ERROR)
+
+    async def fail(ws: WebSocket, error: str, code: int) -> None:
+        log.warning("speech stream closed: %s", error)
+        try:
+            await ws.send_json({"error": error})
+            await ws.close(code)
+        except (WebSocketDisconnect, RuntimeError):
+            pass  # the client left first
+
+    @api.post(
+        "/v1/audio/transcriptions",
+        summary="OpenAI-shaped transcription of a WAV file (16-bit PCM or f32, any rate)",
+        response_model=None,
+    )
+    async def transcribe(
+        file: Annotated[UploadFile, File()],
+        model: Annotated[str | None, Form(description="A recogniser's name")] = None,
+        response_format: Annotated[str, Form()] = JSON,
+    ) -> Transcription | PlainTextResponse:
+        if response_format not in (JSON, TEXT):
+            raise HTTPException(400, f"response_format {response_format!r}: json or text")
+        try:
+            samples = await asyncio.to_thread(to_speech, await file.read())
+        except AudioError as e:
+            raise HTTPException(400, str(e)) from e
+        try:
+            utterance = await speech.open(model)
+        except UnknownRecogniser as e:
+            raise HTTPException(404, str(e)) from e
+        except NotDownloaded as e:
+            raise HTTPException(409, str(e)) from e
+        try:
+            text = await asyncio.to_thread(feed, utterance, samples)
+        except (RuntimeError, OSError) as e:
+            log.exception("transcription failed")
+            raise HTTPException(503, f"recognition failed: {e}") from e
+        finally:
+            await speech.done(model, utterance)
+        fixed = speech.fix(text)
+        if response_format == TEXT:
+            return PlainTextResponse(fixed.text)
+        spans = [
+            SpanOut(start=s.start, end=s.end, heard=s.heard, sound=s.sound) for s in fixed.spans
+        ]
+        return Transcription(text=fixed.text, spans=spans)
+
+    admin = APIRouter(prefix="/admin", tags=["admin"])  # the guard comes with `api`
+
+    @admin.get("/recognisers", summary="Each recogniser: its model downloaded, loaded, its bytes")
+    async def recognisers() -> list[RecogniserState]:
+        return [speech.state(n) for n in speech.names()]
+
+    @admin.post(
+        "/recognisers/{name}/download",
+        status_code=202,
+        summary="Download a recogniser's pinned model in the background",
+    )
+    async def download(name: str) -> RecogniserState:
+        try:
+            return speech.download(name)
+        except UnknownRecogniser as e:
+            raise HTTPException(404, str(e)) from e
+        except (SpeechError, ModelError) as e:
+            raise HTTPException(422, str(e)) from e
+
+    @admin.delete(
+        "/recognisers/{name}", summary="Delete a recogniser's model files; 409 while in use"
+    )
+    async def remove(name: str) -> Freed:
+        try:
+            return Freed(freed_bytes=await speech.remove(name))
+        except UnknownRecogniser as e:
+            raise HTTPException(404, str(e)) from e
+        except Busy as e:
+            raise HTTPException(409, str(e)) from e
+        except SpeechError as e:
+            raise HTTPException(422, str(e)) from e
+
+    def replacements() -> Any:
+        path = speech.replacements()
+        if path is None:
+            raise HTTPException(404, "no wordfix postprocess with a list file in [asr]")
+        return path
+
+    def entries() -> list[Replacement]:
+        found = listed.entries(replacements())
+        return [Replacement(canonical=e.canonical, heard=list(e.heard)) for e in found]
+
+    @admin.get("/replacements", summary="The replacement list wordfix applies, entry by entry")
+    async def list_replacements() -> list[Replacement]:
+        return await asyncio.to_thread(entries)
+
+    @admin.post("/replacements", summary="Add heard forms to a spelling's line, or start one")
+    async def add_replacement(req: Replacement) -> list[Replacement]:
+        await asyncio.to_thread(listed.add, replacements(), req.canonical, req.heard)
+        return await asyncio.to_thread(entries)
+
+    @admin.put(
+        "/replacements/{canonical}",
+        summary="Replace a spelling's line, or add it; with no heard forms the line goes",
+    )
+    async def edit_replacement(canonical: str, req: Replacement) -> list[Replacement]:
+        entry = listed.Listed(req.canonical, tuple(req.heard))
+        await asyncio.to_thread(listed.edit, replacements(), entry, canonical)
+        return await asyncio.to_thread(entries)
+
+    @admin.delete(
+        "/replacements/{canonical}",
+        summary="Drop heard forms from a spelling's line, or the whole line with none given",
+    )
+    async def remove_replacement(
+        canonical: str, heard: Annotated[list[str] | None, Query()] = None
+    ) -> list[Replacement]:
+        found = await asyncio.to_thread(listed.remove, replacements(), canonical, heard or [])
+        if not found:
+            raise HTTPException(404, f"no spelling {canonical!r} in the list")
+        return await asyncio.to_thread(entries)
+
+    @admin.post("/replacements/reset", summary="Drop the owner's copy: the seed list again")
+    async def reset_replacements() -> list[Replacement]:
+        await asyncio.to_thread(listed.reset, replacements())
+        return await asyncio.to_thread(entries)
+
+    api.include_router(admin)
+    return api

@@ -3,9 +3,11 @@
 import hashlib
 import json
 from pathlib import Path
+from typing import ClassVar
 
 import httpx
 
+from local_llm.asr.protocols import Fixed, Samples, Span
 from local_llm.config import Config
 from local_llm.engine import Launch
 from local_llm.registry import ModelEntry
@@ -192,3 +194,47 @@ class FakeHub:
             start = int(request.headers.get("range", "bytes=0-")[6:].split("-")[0])
             return httpx.Response(206 if start else 200, content=data[start:])
         return httpx.Response(404)
+
+
+class Counting:
+    """A recogniser that hears how many samples came: "<n>", and "<n>." once finished."""
+
+    instances: ClassVar[list["Counting"]] = []
+
+    def __init__(self, model: object = None, suffix: str = ".", state: Path | None = None) -> None:
+        self.model, self.suffix, self.state = model, suffix, state
+        self.starts: list[tuple[str, ...]] = []
+        self.closes = 0
+        Counting.instances.append(self)
+
+    def start(self, words: tuple[str, ...] = ()) -> "Heard":
+        self.starts.append(words)
+        return Heard(self.suffix)
+
+    def close(self) -> None:
+        self.closes += 1
+
+
+class Heard:
+    def __init__(self, suffix: str) -> None:
+        self.n, self.suffix, self.closed = 0, suffix, False
+
+    def accept(self, samples: Samples) -> str:
+        self.n += len(samples)
+        return str(self.n)
+
+    def finish(self) -> str:
+        return f"{self.n}{self.suffix}"
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class Upper:
+    """A postprocess: upper-cases the text, marking every word it changed."""
+
+    def __init__(self, state: Path | None = None) -> None:
+        self.state = state
+
+    def apply(self, text: str) -> Fixed:
+        return Fixed(text.upper(), (Span(0, len(text), text, False),) if text else ())

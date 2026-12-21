@@ -94,3 +94,7 @@
   Gemma 4's shared tail; a sliding-window layer holds window + 512 tokens a slot, not the context.
   Gemma 4 E2B at 128k and f16 comes to 0.76 GiB where counting every layer as full gave 8.75 (sums
   over its header, read 2026-12-21).
+- **Speech is two seams, named and listed**: `[asr.recognisers.<name>]` builds one recogniser
+  each, since a host offers several at once (the phone GigaAM and tinyasr), and `[asr]
+  postprocess` is an ordered list; the reasons, routes and loopback latency are in
+  [speech.md](speech.md).

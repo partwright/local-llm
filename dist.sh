@@ -40,7 +40,7 @@ stdlib=$(echo "$res"/python/lib/python3.*)
 rm -rf "$stdlib"/{test,idlelib,tkinter,turtledemo,ensurepip} "$stdlib"/lib-dynload/_tkinter* \
   "$res"/python/lib/{libtcl,libtk}* "$res"/python/lib/{tcl,tk}* "$res/python/include" "$res/python/share"
 
-uv export --quiet --frozen --no-dev --no-hashes --no-emit-project -o "$cache/requirements.txt"
+uv export --quiet --frozen --no-dev --extra asr --no-hashes --no-emit-project -o "$cache/requirements.txt"
 uv pip install --quiet --python "$res/python/bin/python3" --target "$res/app/site" \
   -r "$cache/requirements.txt"
 rsync -a --exclude __pycache__ local_llm "$res/app/"

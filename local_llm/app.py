@@ -15,6 +15,8 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Respons
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from .asr.routes import router as speech_router
+from .asr.speech import Speech
 from .auth import TokenGuard, load_or_create_token
 from .backends import Backend, Backends
 from .budget import GIB
@@ -240,6 +242,7 @@ def create_app(
     speed = SpeedStats(cfg.state / "speed.json")
     prompt = PromptRules(cfg.state, cfg.state / "logs", cfg.drift_max_distance)
     backends = Backends(cfg, registry, speed, engine, progress, transport)
+    speech = Speech(cfg.asr, cfg.state, plugins, hub_transport)
 
     guard = Depends(TokenGuard(load_or_create_token(cfg.state / "token")))
 
@@ -257,6 +260,7 @@ def create_app(
             # never leave the weights resident behind a dead proxy
             await backends.unload(force=True)
             await backends.aclose()
+            await speech.aclose()
             await hub.aclose()
 
     app = FastAPI(title="local-llm", description=DESCRIPTION, lifespan=lifespan)
@@ -658,5 +662,6 @@ def create_app(
 
     app.include_router(public)
     app.include_router(admin)
+    app.include_router(speech_router(speech, guard))
     app.include_router(inference)  # last: its catch-all would shadow everything after it
     return app

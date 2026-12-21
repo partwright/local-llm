@@ -1,0 +1,147 @@
+"""GigaAM v4 through sherpa-onnx: Silero closes a part at each pause and GigaAM, an offline model,
+recognises it whole while the speaker goes on (coderote's SherpaSpeech.kt). The model loads on
+the first `start` and `close` frees it; sherpa-onnx is imported only then."""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from typing import Any
+
+from .models import ModelFiles
+from .pieces import Pieces, clean, hotwords
+from .protocols import RATE, Samples
+
+log = logging.getLogger(__name__)
+
+# Facts of GigaAM's and Silero's formats; a part ends at a 0.3 s pause and never exceeds 20 s.
+ENCODER = "encoder.int8.onnx"
+DECODER = "decoder.onnx"
+JOINER = "joiner.onnx"
+TOKENS = "tokens.txt"
+VOICE = "silero_vad.onnx"
+FEATURES = 80
+WINDOW = 512
+PAUSE_S = 0.3
+LONGEST_S = 20.0
+GREEDY = "greedy_search"
+BEAM = "modified_beam_search"  # greedy has no paths for hotwords to favour
+MODEL_TYPE = "nemo_transducer"
+
+
+class Sherpa:
+    """`words`: favoured in every utterance beside each start's own, `boost` added per matching
+    piece on a beam path; any word switches the decoder to beam search until the next load."""
+
+    def __init__(
+        self,
+        model: ModelFiles,
+        threads: int = 4,
+        words: list[str] | tuple[str, ...] = (),
+        boost: float = 1.5,
+    ) -> None:
+        self.model = model
+        self.threads = threads
+        self.words = clean(words)
+        self.boost = boost
+        self._lock = threading.Lock()
+        self._recognizer: Any = None
+        self._beam = False
+        self._pieces: Pieces | None = None
+
+    def start(self, words: tuple[str, ...] = ()) -> Dictating:
+        wanted = clean([*self.words, *words])
+        with self._lock:
+            if self._recognizer is None or (wanted and not self._beam):
+                self._load(beam=bool(wanted))
+            assert self._pieces is not None
+            spelled = hotwords(wanted, self._pieces)
+            if spelled.unspellable:
+                log.warning("%d words GigaAM cannot spell: no hotwords", len(spelled.unspellable))
+            return Dictating(self, self._recognizer, spelled.joined())
+
+    def _load(self, beam: bool) -> None:
+        self.model.require()
+        import sherpa_onnx  # pyright: ignore[reportMissingImports]  # the asr extra
+
+        began = time.monotonic()
+        m = self.model.path
+        self._recognizer = sherpa_onnx.OfflineRecognizer.from_transducer(
+            encoder=str(m(ENCODER)),
+            decoder=str(m(DECODER)),
+            joiner=str(m(JOINER)),
+            tokens=str(m(TOKENS)),
+            num_threads=self.threads,
+            sample_rate=RATE,
+            feature_dim=FEATURES,
+            decoding_method=BEAM if beam else GREEDY,
+            hotwords_score=self.boost,
+            model_type=MODEL_TYPE,
+        )
+        self._beam = beam
+        self._pieces = Pieces.read(m(TOKENS))
+        log.info("GigaAM loaded in %.2f s, %s", time.monotonic() - began, BEAM if beam else GREEDY)
+
+    def voice(self) -> Any:
+        import sherpa_onnx  # pyright: ignore[reportMissingImports]
+
+        config = sherpa_onnx.VadModelConfig()
+        config.silero_vad.model = str(self.model.path(VOICE))
+        config.silero_vad.min_silence_duration = PAUSE_S
+        config.silero_vad.max_speech_duration = LONGEST_S
+        config.silero_vad.window_size = WINDOW
+        config.sample_rate = RATE
+        config.num_threads = 1
+        return sherpa_onnx.VoiceActivityDetector(config)
+
+    def close(self) -> None:
+        with self._lock:
+            self._recognizer = self._pieces = None  # the bindings free it with the last reference
+
+
+def join_parts(parts: list[str]) -> str:
+    return " ".join(p.strip() for p in parts if p.strip())
+
+
+class Dictating:
+    def __init__(self, owner: Sherpa, recognizer: Any, hotwords: str) -> None:
+        self._recognizer = recognizer
+        self._hotwords = hotwords
+        self._detector: Any = owner.voice()
+        self._parts: list[str] = []
+        self._tail = Samples("f")  # Silero reads whole windows; the rest waits for more
+
+    def accept(self, samples: Samples) -> str:
+        whole = self._tail + samples
+        at = 0
+        while len(whole) - at >= WINDOW:
+            self._detector.accept_waveform(whole[at : at + WINDOW])
+            at += WINDOW
+            self._drain()
+        self._tail = whole[at:]
+        return join_parts(self._parts)
+
+    def finish(self) -> str:
+        if self._tail:  # padded with silence to a whole window
+            silence = Samples("f", bytes(4 * (WINDOW - len(self._tail))))
+            self._detector.accept_waveform(self._tail + silence)
+            self._tail = Samples("f")
+        self._detector.flush()
+        self._drain()
+        return join_parts(self._parts)
+
+    def close(self) -> None:
+        self._detector = None
+
+    def _drain(self) -> None:
+        while not self._detector.empty():
+            self._parts.append(self._recognise(self._detector.front.samples))
+            self._detector.pop()
+
+    def _recognise(self, samples: list[float]) -> str:
+        r = self._recognizer
+        stream = r.create_stream(hotwords=self._hotwords) if self._hotwords else r.create_stream()
+        stream.accept_waveform(RATE, samples)
+        r.decode_stream(stream)
+        return str(stream.result.text)

@@ -94,3 +94,38 @@ hosts = ["huggingface.co", "us.aws.cdn.hf.co"]
 quants = ["Q4_K_M", "Q4_0", "Q4_K_S"]
 # Hits one search returns.
 search_limit = 20
+
+[asr]
+# Speech models pinned to a commit and each file's sha256, relative to this file or absolute.
+models = "platforms/speech/models.toml"
+# A recogniser frees its model after this long without an utterance. Short: GigaAM holds 240 MB
+# for nothing between dictations (coderote frees it after each one); a dictation that follows
+# within this window skips the load.
+idle_unload_seconds = 30
+# The recogniser a stream or a transcription without a name gets; empty: the name is required.
+default = ""
+# Every recognised text passes these in order, each a `use` table with its options; a later
+# layer's list replaces this one whole.
+#   use = "wordfix": the owner's replacement list (GET /admin/replacements edits it). path: the
+#     list file, relative to the state directory; until it exists the seed list applies.
+#     min_stem: shortest stem left once a Russian case ending is cut ("в хердре" -> Herdr).
+#     min_sound: shortest word replaced for sounding like a listed form, exactly.
+#     min_fuzzy: shortest word replaced for sounding one sound off inside; shorter ones turned
+#     "проверь" into drawer in coderote's probe.
+#   use = "pkg.mod:Attr": your own class with apply(text) -> Fixed; a `state` parameter gets the
+#     state directory.
+postprocess = [
+  { use = "wordfix", path = "replacements.txt", min_stem = 3, min_sound = 4, min_fuzzy = 6 },
+]
+
+# Recognisers by name, [asr.recognisers.<name>]; the platform overlay adds them. `model` names a
+# speech model in the file above; POST /admin/recognisers/<name>/download fetches it.
+#   use = "sherpa-onnx": GigaAM through sherpa-onnx (the asr extra). Silero cuts speech at 0.3 s
+#     pauses into parts of at most 20 s; each is recognised while the next is spoken.
+#     threads: onnxruntime's threads; words: favoured in every utterance, beside a stream's own
+#     `word` parameters; boost: score added per matching piece; any word switches the decoder
+#     from greedy to beam search.
+#   use = "pipe": a helper process on tinyasr-pipe's protocol, so a GPL model stays out of this
+#     one. command: the helper; languages: tinyasr's codes, each sentence decoded in every one;
+#     start: the language assumed until the first pick; threads: at most this many.
+#   use = "pkg.mod:Attr": your own class with start(words) -> Utterance and close().

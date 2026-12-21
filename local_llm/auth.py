@@ -8,7 +8,8 @@ import secrets
 from collections.abc import Mapping
 from pathlib import Path
 
-from fastapi import HTTPException, Request
+from fastapi import HTTPException, WebSocketException, status
+from starlette.requests import HTTPConnection
 
 log = logging.getLogger(__name__)
 
@@ -45,15 +46,18 @@ class TokenGuard:
     def __init__(self, token: str) -> None:
         self._token = token
 
-    async def __call__(self, request: Request) -> None:
-        if not is_remote(request.headers):
+    async def __call__(self, conn: HTTPConnection) -> None:
+        if not is_remote(conn.headers):
             return
-        if hmac.compare_digest(presented_token(request.headers), self._token):
+        if hmac.compare_digest(presented_token(conn.headers), self._token):
             return
+        socket = conn.scope["type"] == "websocket"
         log.warning(
             "refused %s %s from %s",
-            request.method,
-            request.url.path,
-            request.headers.get("x-forwarded-for"),
+            "WebSocket" if socket else conn.scope["method"],
+            conn.url.path,
+            conn.headers.get("x-forwarded-for"),
         )
+        if socket:  # before the handshake: the client sees a refused upgrade
+            raise WebSocketException(code=status.WS_1008_POLICY_VIOLATION, reason="token required")
         raise HTTPException(status_code=401, detail="token required")

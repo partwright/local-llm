@@ -104,11 +104,17 @@ class Hub:
         self, repo: str, commit: str, file: RemoteFile, dest: Path, progress: Callable[[int], None]
     ) -> None:
         """Download to dest unless it is already there with the right sha256; resumes a .part."""
+        await self.fetch_url(f"/{repo}/resolve/{commit}/{file.path}", file, dest, progress)
+
+    async def fetch_url(
+        self, url: str, file: RemoteFile, dest: Path, progress: Callable[[int], None]
+    ) -> None:
+        """`fetch` from a URL of its own: a pinned file outside a repo, such as a release asset."""
         async with self._locks.setdefault(dest, asyncio.Lock()):
-            await self._fetch(repo, commit, file, dest, progress)
+            await self._fetch(url, file, dest, progress)
 
     async def _fetch(
-        self, repo: str, commit: str, file: RemoteFile, dest: Path, progress: Callable[[int], None]
+        self, url: str, file: RemoteFile, dest: Path, progress: Callable[[int], None]
     ) -> None:
         if dest.exists() and dest.stat().st_size == file.bytes:
             if await asyncio.to_thread(sha256_of, dest) == file.sha256:
@@ -121,7 +127,6 @@ class Hub:
         progress(have)
         if have < file.bytes:
             headers = {"Range": f"bytes={have}-"} if have else {}
-            url = f"/{repo}/resolve/{commit}/{file.path}"
             async with self._http.stream("GET", url, headers=headers, timeout=None) as resp:
                 if resp.status_code not in (httpx.codes.OK, httpx.codes.PARTIAL_CONTENT):
                     raise HubError(f"{file.path}: {resp.status_code}")

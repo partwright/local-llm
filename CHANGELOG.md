@@ -48,4 +48,9 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
 - The `wordfix` postprocess, ported from coderote with identical output on 4000 generated lines:
   the replacement list's mishearings, case endings and sound-alikes become the owner's spelling;
   the list is the owner's copy in the state, the seed until then, edited one line at a time.
+- Speech in the server: named recognisers (`sherpa-onnx` GigaAM with Silero parts and hotwords,
+  `pipe` for tinyasr-pipe) loaded on demand and freed after 30 idle seconds, a WebSocket stream of
+  0.1 s frames (1.5 ms a frame on loopback against 0.28 ms in-process), OpenAI's
+  `/v1/audio/transcriptions` for WAV at any rate, speech models pinned and downloaded like GGUFs,
+  and the replacement list edited over `/admin/replacements`.
 - Not yet: the relay needs a live kubectl login.
