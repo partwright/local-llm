@@ -5,3 +5,7 @@
 use = "meminfo"
 # coderote's measured choice: 40 % of total RAM (MemoryInfo.totalMem there, MemTotal here).
 share = 0.4
+
+[catalogue]
+# The models offered on the phone: small ones that fit beside the OS, and Qwen4 streamed from flash.
+vetted = "platforms/catalogue/android.toml"

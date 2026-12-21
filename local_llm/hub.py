@@ -1,12 +1,14 @@
-"""Hugging Face: pin a revision to its commit, read file sizes and sha256, download with resume.
-A download of the right size was corrupt twice, so a file counts only once its sha256 matches."""
+"""Hugging Face: search GGUF repos, pin a revision to its commit, read file sizes and sha256,
+download with resume. A download of the right size was corrupt twice, so a file counts only once
+its sha256 matches. Every request, redirects included, goes only to the allowed hosts."""
 
 from __future__ import annotations
 
 import asyncio
 import hashlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
+from typing import Any
 
 import httpx
 
@@ -14,6 +16,8 @@ from .registry import RemoteFile
 
 HF = "https://huggingface.co"
 CHUNK = 16 << 20
+# What one search request returns beside the repo id: enough to rank hits without a tree read.
+SEARCH_EXPAND = ("sha", "gguf", "cardData", "downloads")
 
 
 class HubError(RuntimeError):
@@ -29,12 +33,22 @@ def sha256_of(path: Path) -> str:
 
 
 class Hub:
-    def __init__(self, transport: httpx.AsyncBaseTransport | None = None) -> None:
+    def __init__(
+        self, transport: httpx.AsyncBaseTransport | None = None, hosts: Iterable[str] = ()
+    ) -> None:
+        """`hosts`: the only ones a request or redirect may reach; empty allows any."""
+        allowed = frozenset(hosts)
+
+        async def guard(request: httpx.Request) -> None:
+            if allowed and request.url.host not in allowed:
+                raise HubError(f"{request.url.host} is not an allowed model host ([catalogue])")
+
         self._http = httpx.AsyncClient(
             base_url=HF,
             timeout=httpx.Timeout(60.0, connect=10.0),
             follow_redirects=True,
             transport=transport,
+            event_hooks={"request": [guard]},
         )
         # models share files in one repo folder: two jobs on one file would append to one .part
         self._locks: dict[Path, asyncio.Lock] = {}
@@ -45,20 +59,34 @@ class Hub:
             raise HubError(f"{repo}@{revision}: {resp.status_code} {resp.text[:200]}")
         return str(resp.json()["sha"])
 
+    async def search(self, query: str, limit: int) -> list[dict[str, Any]]:
+        """GGUF repos matching the query, most downloaded first, as the API describes them."""
+        params = httpx.QueryParams(
+            {"search": query.strip(), "filter": "gguf", "sort": "downloads", "limit": limit}
+        ).merge({"expand[]": list(SEARCH_EXPAND)})
+        resp = await self._http.get("/api/models", params=params)
+        if resp.status_code != httpx.codes.OK:
+            raise HubError(f"search {query!r}: {resp.status_code} {resp.text[:200]}")
+        return list(resp.json())
+
+    async def tree(self, repo: str, commit: str, folder: str = "") -> list[RemoteFile]:
+        """The LFS files in one folder at a commit; a file without its LFS hash cannot be checked."""
+        resp = await self._http.get(f"/api/models/{repo}/tree/{commit}/{folder}")
+        if resp.status_code != httpx.codes.OK:
+            raise HubError(f"{repo}/{folder}: {resp.status_code}")
+        return [
+            RemoteFile(e["path"], e["size"], e["lfs"]["oid"])
+            for e in resp.json()
+            if e.get("type") == "file" and e.get("lfs")
+        ]
+
     async def describe(self, repo: str, commit: str, paths: list[str]) -> list[RemoteFile]:
         folders: dict[str, dict[str, RemoteFile]] = {}
         out = []
         for path in paths:
             folder = path.rsplit("/", 1)[0] if "/" in path else ""
             if folder not in folders:
-                resp = await self._http.get(f"/api/models/{repo}/tree/{commit}/{folder}")
-                if resp.status_code != httpx.codes.OK:
-                    raise HubError(f"{repo}/{folder}: {resp.status_code}")
-                folders[folder] = {
-                    e["path"]: RemoteFile(e["path"], e["size"], e["lfs"]["oid"])
-                    for e in resp.json()
-                    if e.get("type") == "file" and e.get("lfs")
-                }
+                folders[folder] = {f.path: f for f in await self.tree(repo, commit, folder)}
             if path not in folders[folder]:
                 raise HubError(f"{path} is not an LFS file in {repo}@{commit[:8]}")
             out.append(folders[folder][path])

@@ -3,3 +3,6 @@
 [budget]
 # Metal's working set: the GPU holds weights and KV, and macOS caps what it keeps resident.
 use = "metal"
+
+[catalogue]
+vetted = "platforms/catalogue/mac.toml"

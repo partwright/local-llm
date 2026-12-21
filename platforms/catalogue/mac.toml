@@ -1,0 +1,5 @@
+# The Mac's vetted models, in the shape of android.toml. Empty: the serving Mac's Qwen4 and Qwen3.6
+# entries were added through POST /admin/models, and their pins live in its models.json; copy them
+# here (revision, files with bytes and sha256) to make a fresh install reproducible.
+
+[models]

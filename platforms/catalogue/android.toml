@@ -1,0 +1,77 @@
+# The phone's vetted models: each takes tools, each was read from its own file on Hugging Face
+# (coderote's VETTED_MODELS, read 2026-12-20 and 2026-12-21). Q8_0 beside Q4: KleidiAI's int8
+# kernels run on the S26's SME unit, its Q4 ones need SME2. `POST /admin/catalogue/<name>`
+# registers one and downloads it without asking Hugging Face's API: the commit and sha256 here are
+# the pin.
+#
+# A table: repo, revision (a full commit), model (the file --model gets; a split model's first
+# part), optional shard, projector, args and effort as in POST /admin/models, and files: every file
+# to download with its size and the sha256 Hugging Face reports as its LFS oid.
+
+[models."qwen3.5-2b-q4_k_m"]
+# The smallest: a hybrid attending on 1 layer in 4, 12 KiB of f16 KV a token.
+repo = "unsloth/Qwen3.5-2B-GGUF"
+revision = "f6d5376be1edb4d416d56da11e5397a961aca8ae"
+model = "Qwen3.5-2B-Q4_K_M.gguf"
+files = [
+  { path = "Qwen3.5-2B-Q4_K_M.gguf", bytes = 1_280_835_840, sha256 = "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223" },
+]
+
+[models."qwen3.5-2b-q8_0"]
+# The same model on the SME unit's int8 kernels.
+repo = "unsloth/Qwen3.5-2B-GGUF"
+revision = "f6d5376be1edb4d416d56da11e5397a961aca8ae"
+model = "Qwen3.5-2B-Q8_0.gguf"
+files = [
+  { path = "Qwen3.5-2B-Q8_0.gguf", bytes = 2_012_012_800, sha256 = "1b04acba824817554f4ce23639bc8495ff70453b8fcb047900c731521021f2c1" },
+]
+
+[models."qwen3.5-4b-q4_k_m"]
+# 4.2 B parameters against the 2B's 1.9 B; 32 KiB of f16 KV a token.
+repo = "ggml-org/Qwen3.5-4B-GGUF"
+revision = "8d43d974efc48399cb58957ad49c8b26bf5a109c"
+model = "Qwen3.5-4B-Q4_K_M.gguf"
+files = [
+  { path = "Qwen3.5-4B-Q4_K_M.gguf", bytes = 3_032_091_584, sha256 = "217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14" },
+]
+
+[models."qwen3.5-4b-q8_0"]
+# The 4B on the SME unit's int8 kernels.
+repo = "ggml-org/Qwen3.5-4B-GGUF"
+revision = "8d43d974efc48399cb58957ad49c8b26bf5a109c"
+model = "Qwen3.5-4B-Q8_0.gguf"
+files = [
+  { path = "Qwen3.5-4B-Q8_0.gguf", bytes = 4_482_403_264, sha256 = "1b19cef95f45262988c3a82319cc0018022ef4a930ee11182425023587cd2ca5" },
+]
+
+[models."gemma-4-e2b-it-q4_0"]
+# Gemma 4's small one; Q4_0, the quant ggml-org ships. Its KV estimate counts sliding-window
+# layers as full: an upper bound.
+repo = "ggml-org/gemma-4-E2B-it-GGUF"
+revision = "2a8538c2e2d4687953a86c422c7c623cfd022880"
+model = "gemma-4-E2B-it-Q4_0.gguf"
+files = [
+  { path = "gemma-4-E2B-it-Q4_0.gguf", bytes = 2_841_481_184, sha256 = "8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52" },
+]
+
+[models."gemma-4-e4b-it-q4_0"]
+# Gemma 4's larger one; the same upper-bound KV.
+repo = "ggml-org/gemma-4-E4B-it-GGUF"
+revision = "8903cb408c7df39cde2ed15fac397e6d7be92951"
+model = "gemma-4-E4B-it-Q4_0.gguf"
+files = [
+  { path = "gemma-4-E4B-it-Q4_0.gguf", bytes = 4_590_807_392, sha256 = "a555b900214b477d8880e7832e0b8925e139b0159640036b09fe472b6f2097f2" },
+]
+
+[models."qwen4-35b-a3b-ud-iq1_s"]
+# Bigger than RAM: the second part is the 11.5 GB n-gram table, a lazy tensor read from flash, and
+# experts page in through mmap. --no-repack: repacked weights are anonymous memory, which would
+# have to fit.
+repo = "unsloth/Qwen4-35B-A3B-GGUF"
+revision = "3260a77d6f04ad2a5b227b1915b6a1d148140fad"
+model = "UD-IQ1_S/Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf"
+args = ["--no-repack"]
+files = [
+  { path = "UD-IQ1_S/Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf", bytes = 9_752_076_384, sha256 = "4356054864a5999aabbf931e13198f0c05bc3e9a65f95ab625caa412a2ce25ee" },
+  { path = "UD-IQ1_S/Qwen4-35B-A3B-UD-IQ1_S-00002-of-00002.gguf", bytes = 11_520_258_240, sha256 = "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4" },
+]

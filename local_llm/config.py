@@ -10,6 +10,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
+from .catalogue import Settings as CatalogueSettings
 from .plugins import Kind
 
 OVERRIDE = "config.toml"  # in the state directory; its keys win over the platform's and defaults
@@ -96,6 +97,7 @@ class Config:
     fit_margin_gb: float
     seams: dict[str, dict[str, Any]] = field(default_factory=dict)  # [<kind>] tables as merged
     models: dict[str, dict[str, Any]] = field(default_factory=dict)  # [models.<name>] as written
+    catalogue: CatalogueSettings = field(default_factory=CatalogueSettings)
 
     @property
     def defaults(self) -> Server:
@@ -150,4 +152,5 @@ class Config:
             fit_margin_gb=raw["fit"]["margin_gb"],
             seams={kind: raw[kind] for kind in SEAMS if kind in raw},
             models=raw.get("models", {}),
+            catalogue=CatalogueSettings.from_table(raw.get("catalogue", {}), defaults.parent),
         )

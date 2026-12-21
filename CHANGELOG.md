@@ -22,6 +22,10 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
   overlay (`--platform mac|android`) sits between `config.toml` and the state's override.
 - Models, storage and speed through the admin API: pinned Hugging Face revisions, sha256-checked
   downloads, per-group token and time sums.
+- A catalogue per platform: vetted models pinned in `platforms/catalogue/<name>.toml` (the phone's
+  seven from coderote), installed by name; Hugging Face's GGUF search and a pick of one hit's
+  4-bit file; split GGUFs download whole from their first part; downloads reach only the allowed
+  hosts.
 - Images: each Qwen4 entry loads its vision projector (`--mmproj`), and each model reports its
   capabilities as llama-server runs it.
 - `/claude` rewrites Claude's system prompt by rules per client version (Desktop's 23% shorter,

@@ -64,8 +64,17 @@ llama-server; any other path is forwarded to llama-server as is.
 - **Models** live in `models.json`, which only the proxy writes (atomically; a hand edit while it
   runs is lost). Adding one pins the revision to its commit and downloads in the background,
   resuming after a restart; a file counts once its sha256 matches the hub's, since a download of the
-  right size was corrupt twice. Deleting one removes the files no other model uses; a loaded model
+  right size was corrupt twice. A split model (`-00001-of-0000N.gguf`) is named by its first part;
+  the rest download with it. Deleting one removes the files no other model uses; a loaded model
   must be unloaded first.
+- **Catalogue.** `GET /admin/catalogue` lists the platform's vetted models (the overlay's
+  `[catalogue] vetted` file, such as [android.toml](../platforms/catalogue/android.toml)), each
+  pinned to a commit and every file's sha256; `POST /admin/catalogue/<name>` registers one and
+  downloads it with no Hugging Face API call. Beyond them, `GET /admin/catalogue/search?q=` is one
+  search request (parameters, context, whether the template takes tools, licence), and `GET
+  /admin/catalogue/pick?repo=&commit=` reads one hit's file list, picks the first of `[catalogue]
+  quants` at the repo's top (never `mmproj` or `mtp`), and returns its files and memory estimate
+  for `POST /admin/models`. Every request and redirect goes only to `[catalogue] hosts`.
 - **Models side by side.** Each loaded model has its own llama-server, port (from `[server] port`
   up), slot queue and slot folder (`slots/<model>/`). A model with `keep_loaded` loads when the
   proxy starts and again whenever it is found down, beside any other; it unloads for idleness only

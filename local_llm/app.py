@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from .auth import TokenGuard, load_or_create_token
 from .backends import Backend, Backends
 from .budget import GIB
+from .catalogue import Catalogue, CatalogueError, Hit, split_parts
 from .config import Config
 from .conversation import flatten_tool_references
 from .downloads import Downloads, Progress
@@ -29,7 +30,7 @@ from .live import QueueView, SlotView
 from .plugins import Kind, Plugins
 from .plugins import build as build_seam
 from .prompt import PromptRules, RulesStats, append_note, first_turn, strip_notes
-from .registry import Capability, Cutoff, ModelEntry, Registry, RegistryError
+from .registry import Capability, Cutoff, ModelEntry, Registry, RegistryError, RemoteFile
 from .speed import Group, SpeedStats
 from .storage import Storage, Usage
 from .supervisor import BusyError, LoadError
@@ -84,7 +85,8 @@ class AddModel(BaseModel):
     shard: str | None = Field(None, description="A tensor file loaded beside it (--shard)")
     projector: str | None = Field(None, description=PROJECTOR_HELP)
     extra_files: list[str] = Field(
-        default_factory=list, description="Further split parts the model file names"
+        default_factory=list,
+        description="Further files to download beside it; a split model's parts come on their own",
     )
     args: list[str] = Field(default_factory=list, description="Extra llama-server flags")
     effort: dict[str, str] = Field(default_factory=dict, description=EFFORT_HELP)
@@ -140,6 +142,26 @@ class ModelView(BaseModel):
     loaded: bool
     download: Progress
     fit: Fit | None = Field(None, description="Memory estimate, on a model's addition only")
+
+
+class VettedView(BaseModel):
+    name: str
+    repo: str
+    revision: str
+    model: str
+    args: list[str]
+    capabilities: list[Capability]
+    total_bytes: int
+    registered: bool = Field(description="Whether the registry holds a model by this name")
+
+
+class PickView(BaseModel):
+    name: str = Field(description="A registry name from the file's stem; any other will do")
+    repo: str
+    revision: str
+    model: str = Field(description="The file --model gets: a split model's first part")
+    files: list[RemoteFile]
+    fit: Fit | None
 
 
 class LiveStatus(BaseModel):
@@ -209,7 +231,8 @@ def create_app(
     log.info("memory budget %.1f GiB", budget / GIB)
     registry = Registry(cfg.state / "models.json")
     storage = Storage(cfg.state)
-    hub = Hub(hub_transport)
+    hub = Hub(hub_transport, cfg.catalogue.hosts)
+    catalogue = Catalogue(cfg.catalogue, hub)
     downloads = Downloads(hub, registry, storage.models_root)
     speed = SpeedStats(cfg.state / "speed.json")
     prompt = PromptRules(cfg.state, cfg.state / "logs", cfg.drift_max_distance)
@@ -353,7 +376,8 @@ def create_app(
         try:
             commit = await hub.commit(req.repo, req.revision)
             beside = [p for p in (req.shard, req.projector) if p]
-            files = await hub.describe(req.repo, commit, [req.model, *beside, *req.extra_files])
+            paths = dict.fromkeys([*split_parts(req.model), *beside, *req.extra_files])
+            files = await hub.describe(req.repo, commit, list(paths))
             entry = ModelEntry(
                 req.name,
                 req.repo,
@@ -369,10 +393,68 @@ def create_app(
             await registry.add(entry)
         except RegistryError as e:
             raise HTTPException(status_code=409, detail=str(e)) from e
-        except HubError as e:
+        except (HubError, CatalogueError) as e:
             raise HTTPException(status_code=422, detail=str(e)) from e
         downloads.start(entry)
         return view(entry).model_copy(update={"fit": await fit(entry)})
+
+    @admin.get("/catalogue", summary="This platform's vetted models, pinned in its config")
+    async def list_vetted() -> list[VettedView]:
+        return [
+            VettedView(
+                name=e.name,
+                repo=e.repo,
+                revision=e.revision,
+                model=e.model,
+                args=e.args,
+                capabilities=e.capabilities(),
+                total_bytes=sum(f.bytes for f in e.files),
+                registered=registry.has(e.name),
+            )
+            for e in catalogue.vetted()
+        ]
+
+    @admin.post(
+        "/catalogue/{name}", status_code=202, summary="Register a vetted model and download it"
+    )
+    async def add_vetted(name: str) -> ModelView:
+        try:
+            entry = catalogue.get(name)
+            await registry.add(entry)
+        except CatalogueError as e:
+            raise HTTPException(status_code=404, detail=str(e)) from e
+        except RegistryError as e:
+            raise HTTPException(status_code=409, detail=str(e)) from e
+        downloads.start(entry)
+        return view(entry).model_copy(update={"fit": await fit(entry)})
+
+    @admin.get("/catalogue/search", summary="Hugging Face's GGUF repos for a query, one request")
+    async def search(q: str, limit: int | None = None) -> list[Hit]:
+        try:
+            return await catalogue.search(q, limit)
+        except HubError as e:
+            raise HTTPException(status_code=502, detail=str(e)) from e
+
+    @admin.get(
+        "/catalogue/pick",
+        summary="A search hit's file to run and its memory estimate; POST /admin/models adds it",
+    )
+    async def pick(repo: str, commit: str) -> PickView:
+        try:
+            entry = await catalogue.pick(repo, commit)
+        except (HubError, CatalogueError) as e:
+            raise HTTPException(status_code=502, detail=str(e)) from e
+        if entry is None:
+            quants = ", ".join(cfg.catalogue.quants)
+            raise HTTPException(status_code=404, detail=f"{repo}: no top-level GGUF in {quants}")
+        return PickView(
+            name=entry.name,
+            repo=repo,
+            revision=commit,
+            model=entry.model,
+            files=entry.files,
+            fit=await fit(entry),
+        )
 
     @admin.get("/models/{name}", summary="One model, with its download progress")
     async def get_model(name: str) -> ModelView:

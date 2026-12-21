@@ -70,6 +70,10 @@
   Android only when `ANDROID_ROOT` is set; otherwise the flag is required). Launchd, `tailscale
   serve` and the APK stay packaging. A later table that names `use` replaces the earlier one whole,
   so options of two implementations never mix; one without `use` tunes options.
+- **The catalogue is config, not a seam**: the phone's vetted list differs from the Mac's in data
+  only (a file per platform under `platforms/catalogue/`), and Hugging Face is the one source both
+  read. A second source (a mirror, another hub) would make it a seam; until then a seam would be
+  an interface with one implementation.
 - **The budget is a seam because Metal is Mac-only**: the phone got no working set, and 2 slots x
   128k of a 0.6B model came to 18.47 GiB on a 14.7 GiB phone with no warning (fit's own estimate on
   the S26 Ultra, 2026-12-21). Now `metal` on the Mac, `meminfo` at 40 % of `MemTotal` on Android

@@ -61,3 +61,15 @@ margin_gb = 3  # GiB
 # than this Jaccard distance (0 same words, 1 none shared) is still replaced, and the first reply
 # of the conversation gets a drift report appended.
 drift_max_distance = 0.1
+
+[catalogue]
+# What can be installed. `vetted`: a file of models pinned to a commit and each file's sha256,
+# relative to this file or absolute; each platform overlay names its own, empty means none.
+vetted = ""
+# The only hosts a model request or its redirect may reach: Hugging Face and the CDN its large
+# files redirect to (coderote's docs/network.md lists the same two).
+hosts = ["huggingface.co", "us.aws.cdn.hf.co"]
+# A search hit's file to run, by preference; Q4_0 for repos that ship only that.
+quants = ["Q4_K_M", "Q4_0", "Q4_K_S"]
+# Hits one search returns.
+search_limit = 20

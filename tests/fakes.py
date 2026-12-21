@@ -123,18 +123,35 @@ class FakeLlama:
 
 
 class FakeHub:
-    """A repo with files whose sha256 the tree API reports."""
+    """A repo with files whose sha256 the tree API reports; a search returns `hits` as given; with
+    `cdn`, a download redirects to that host, as Hugging Face's large files do."""
 
-    def __init__(self, files: dict[str, bytes], commit: str = "c0ffee") -> None:
+    def __init__(
+        self,
+        files: dict[str, bytes],
+        commit: str = "c0ffee",
+        hits: list[dict] | None = None,
+        cdn: str | None = None,
+    ) -> None:
         self.files = files
         self.commit = commit
+        self.hits = hits or []
+        self.cdn = cdn
         self.downloads = 0
+        self.searches: list[httpx.QueryParams] = []
+        self.trees = 0
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
+        if path == "/api/models":
+            self.searches.append(request.url.params)
+            return httpx.Response(200, json=self.hits)
+        if self.cdn and "/resolve/" in path and request.url.host != self.cdn:
+            return httpx.Response(302, headers={"location": f"https://{self.cdn}{path}"})
         if "/revision/" in path:
             return httpx.Response(200, json={"sha": self.commit})
         if "/tree/" in path:
+            self.trees += 1
             folder = path.split(f"/tree/{self.commit}", 1)[1].strip("/")
             return httpx.Response(
                 200,
