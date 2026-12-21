@@ -1,0 +1,52 @@
+"""The speech seams' contracts: a recogniser streams text from audio frames, a postprocess fixes
+the text it heard. Mirrors coderote's SpeechToText and Utterance, so its recognisers port whole."""
+
+from __future__ import annotations
+
+from array import array
+from dataclasses import dataclass
+from typing import Protocol
+
+RATE = 16_000  # Hz, mono: what every recogniser here takes
+
+# typecode "f": a frame's f32 LE bytes load without a copy loop, and the contract needs no numpy,
+# whose Android wheel is unknown
+Samples = array
+
+
+class Utterance(Protocol):
+    """One dictation. Each call returns the whole text so far, which may rewrite its open tail."""
+
+    def accept(self, samples: Samples) -> str: ...
+
+    def finish(self) -> str: ...
+
+    def close(self) -> None: ...
+
+
+class Recogniser(Protocol):
+    """A loaded model; `start` opens one utterance, `close` frees the model."""
+
+    def start(self, words: tuple[str, ...] = ()) -> Utterance: ...
+
+    def close(self) -> None: ...
+
+
+@dataclass(frozen=True)
+class Span:
+    """A replaced stretch of the fixed text; `sound`: matched by sound, not a listed form."""
+
+    start: int
+    end: int
+    heard: str
+    sound: bool
+
+
+@dataclass(frozen=True)
+class Fixed:
+    text: str
+    spans: tuple[Span, ...] = ()
+
+
+class Postprocess(Protocol):
+    def apply(self, text: str) -> Fixed: ...
