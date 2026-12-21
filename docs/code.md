@@ -22,8 +22,10 @@ One responsibility a module in `local_llm/`; `app.py` only wires them into route
 - Async throughout (FastAPI on uvicorn, httpx): FastAPI because the route table also yields the
   OpenAPI schema and the public index, and the MCP SDK mounts into the same Starlette app.
 - `probes/` need the model: slot restore, an opencode-shaped Responses call, an agent-shaped load
-  test. `tools/prompt_rules.py` refreshes a prompt rules file from a request. `tools/therm.sh`
-  prints thermal pressure, GPU residency and power every 10 s (sudo).
+  test, and the [bench](bench.md) of a client's real requests on candidate models.
+  `tools/prompt_rules.py` refreshes a prompt rules file from a request. `tools/therm.sh` prints
+  thermal pressure, GPU residency and power every 10 s (sudo); `tools/temps.py` the temperatures
+  once, without sudo.
 - **State**, `~/.config/partlab/local-llm/` (the lab's per-project path; `--state` moves it):
   `models/`, `models.json`, `slots/`, `speed.json`, `logs/`, `token`, the optional `config.toml`.
   The app holds no state, so a deploy replaces it whole.

@@ -111,3 +111,4 @@ Homebrew llama.cpp to upgrade under the measurements.
 - [Why it is shaped this way: engram on the GPU, two slots, q8 KV, measured](design.md)
 - [Relay traps: dead tunnels, stale listeners, expired logins](relay.md)
 - [Code: which module owns what, probes, the state directory](code.md)
+- [Bench: a client's real requests on candidate models](bench.md)

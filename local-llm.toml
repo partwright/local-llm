@@ -4,3 +4,7 @@
 about = "LocalLLM.app onto the second MacBook, its agents reinstalled"
 host = "day"
 run = "ship.sh"
+
+[rig.bench]
+about = "a client's real requests replayed on candidate GGUFs on the second MacBook, prefix parked; args: <trajectories> <out dir> <label>=<gguf>=<kwargs>... (docs/bench.md)"
+run = "probes/bench/models.sh"
