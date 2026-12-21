@@ -38,7 +38,10 @@
   system turns, tools reduced to name, description and parameters), since `/apply-template` takes
   only that shape. The character cut it replaced (a dummy user message after a cut system prompt)
   read 12,442 tokens instead of 37,685 on Desktop's request, 25 s instead of 76 s, and still
-  re-read ~500 tokens before the cut; the exact cut is not yet measured on the serving Mac.
+  re-read ~500 tokens before the cut. The exact cut, measured on the serving Mac with two Chat
+  conversations sharing a 67k-character system prompt and 20 tools (2026-12-21,
+  `.cache/local-llm/verify/exact_prefix.py`): the first read and saved the 32,802-token lead in
+  60.7 s, the second restored it and read 14 tokens, 0.71 s end to end.
 - **Two slots, not three.** Decode is one shared GPU budget split across slots:
 
   | streams | tok/s a stream | context |
