@@ -110,7 +110,7 @@ class Storage:
     def clear_slots(self) -> int:
         """Delete every saved conversation state; returns bytes freed."""
         freed = 0
-        for p in self.slots_dir.glob("*.bin*"):  # states and their .prefix files
+        for p in self.slots_dir.rglob("*.bin*"):  # states and .prefix files, every model's
             freed += p.stat().st_size
             p.unlink()
         return freed

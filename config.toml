@@ -4,7 +4,7 @@ host = "127.0.0.1"
 port = 11434
 
 [server]
-# llama-server's own port, behind the proxy.
+# The first model's llama-server port, behind the proxy; each model loaded after it takes the next.
 port = 11435
 # Model the first request loads when nothing is loaded; a name in the model registry.
 default_model = "qwen4-q4"
@@ -14,7 +14,7 @@ slots = 2
 ctx_per_slot = 131072
 # KV cache type: q8_0 halves f16's memory, which is what lets 2 x 128k fit beside the weights.
 kv_type = "q8_0"
-# Weights leave memory after this long with no request in flight; 0 keeps them loaded.
+# Weights leave memory after this long with no request in flight; 0 never for being idle.
 idle_unload_minutes = 15
 # SSD budget for saved conversation states (about 3 GB each at 128k); oldest go first.
 slot_cache_gb = 40
@@ -22,6 +22,22 @@ slot_cache_gb = 40
 # snapshot of that prefix, so the next new one reads only what follows it; a first conversation
 # saves its lead when the lead is at least this long.
 prefix_min_chars = 8192
+
+# Each model's own values for the [server] keys above, plus:
+#   keep_loaded: loaded when the proxy starts and again whenever it is found down, beside any other
+#     model; one not kept replaces any other not kept, so two big ones never meet.
+#   unload_windows: local "HH:MM-HH:MM" spans (past midnight allowed) when a kept model may unload
+#     after idle_unload_minutes; empty: never.
+[models."qwen4-q4"]
+# The coding agents' model: one of them at a time.
+slots = 1
+
+[models."qwen3.6-q4"]
+# alisa's voice loop, always ready: a speaker is one conversation, short and reset after a silence.
+keep_loaded = true
+slots = 1
+ctx_per_slot = 32768
+unload_windows = []
 
 [fit]
 # Adding a model warns, in the reply and the log, when its weight files plus the KV cache at the

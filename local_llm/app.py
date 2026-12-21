@@ -16,23 +16,21 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from .auth import TokenGuard, load_or_create_token
+from .backends import Backend, Backends
 from .config import Config
 from .conversation import flatten_tool_references
 from .downloads import Downloads, Progress
 from .fit import GIB, Fit, estimate, metal_working_set
 from .gguf import GgufError, metadata, truncated
 from .hub import Hub, HubError
-from .launch import argv, server_params
-from .live import Live, QueueView, SlotView
-from .meter import Timing
+from .launch import argv
+from .live import QueueView, SlotView
 from .prompt import PromptRules, RulesStats, append_note, first_turn, strip_notes
 from .registry import Capability, Cutoff, ModelEntry, Registry, RegistryError
-from .slots import SlotQueue, SlotStore
 from .speed import Group, SpeedStats
 from .storage import Storage, Usage
-from .supervisor import BusyError, LoadError, Status, Supervisor
-from .turns import Turns
-from .upstream import LlamaClient, Reply
+from .supervisor import BusyError, LoadError
+from .upstream import Reply
 
 log = logging.getLogger(__name__)
 PUBLIC = "public"  # the tag that exempts a route from the token
@@ -102,7 +100,8 @@ class LoadRequest(BaseModel):
 
 class Health(BaseModel):
     status: str
-    loaded: bool
+    loaded: bool = Field(description="Whether the default model is loaded")
+    models: list[str] = Field(description="Every loaded model")
 
 
 class Endpoint(BaseModel):
@@ -140,6 +139,7 @@ class ModelView(BaseModel):
 class LiveStatus(BaseModel):
     loaded: bool
     model: str | None
+    kept: bool
     pid: int | None
     inflight: int
     idle_s: int
@@ -192,7 +192,7 @@ def create_app(
     cfg: Config,
     transport: httpx.AsyncBaseTransport | None = None,
     hub_transport: httpx.AsyncBaseTransport | None = None,
-    command: Callable[[ModelEntry], list[str]] | None = None,
+    command: Callable[[ModelEntry, int], list[str]] | None = None,
     reap_every_s: float = 30.0,
 ) -> FastAPI:
     """The transports and `command` (argv for a model) stand in for llama-server and Hugging
@@ -202,75 +202,44 @@ def create_app(
     hub = Hub(hub_transport)
     downloads = Downloads(hub, registry, storage.models_root)
     speed = SpeedStats(cfg.state / "speed.json")
-    client = LlamaClient(cfg.upstream, cfg.state / "logs", transport)
     prompt = PromptRules(cfg.state, cfg.state / "logs", cfg.drift_max_distance)
-    slots = SlotQueue(cfg.slots)
-    storage.slots_dir.mkdir(parents=True, exist_ok=True)  # llama-server will not create it
-    store = SlotStore(storage.slots_dir, int(cfg.slot_cache_gb * 2**30))
-    build = command or (lambda entry: argv(cfg, entry))
+    build = command or (lambda entry, port: argv(cfg, entry, port))
+    backends = Backends(cfg, registry, speed, build, transport)
 
-    def ready_entry(name: str) -> ModelEntry:
-        entry = registry.get(name)
-        if not entry.ready:
-            raise RegistryError(f"model {name!r} is not downloaded")
-        return entry
-
-    supervisor = Supervisor(
-        command=lambda name: build(ready_entry(name)),
-        healthy=client.healthy,
-        idle_s=cfg.idle_unload_s,
-        log_path=cfg.state / "logs" / "serve.out",
-        on_stop=slots.forget,
-    )
-
-    def record(streams: int, timing: Timing) -> None:
-        name = supervisor.model
-        if name is None:
-            return
-        params = server_params(cfg, registry.get(name))
-        speed.record(name, params, streams, timing)
-
-    @asynccontextmanager
-    async def held() -> AsyncIterator[None]:
-        """Background work counts as a request: the server stays loaded until it ends."""
-        await supervisor.begin(cfg.default_model)
-        try:
-            yield
-        finally:
-            await supervisor.end()
-
-    live = Live(cfg.slots)
-    turns = Turns(client, slots, store, record, cfg.prefix_min_chars, held, live)
     guard = Depends(TokenGuard(load_or_create_token(cfg.state / "token")))
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        reaper = asyncio.create_task(supervisor.run_reaper(reap_every_s))
+        # Also loads the kept models, in the background: the proxy answers meanwhile.
+        tending = asyncio.create_task(backends.run(reap_every_s))
         for entry in registry.all():  # a restart cut these downloads short; resume them
             if not entry.ready:
                 downloads.start(entry)
         try:
             yield
         finally:
-            reaper.cancel()
-            await supervisor.unload(
-                force=True
-            )  # never leave the weights resident behind a dead proxy
-            await client.aclose()
+            tending.cancel()
+            # never leave the weights resident behind a dead proxy
+            await backends.unload(force=True)
+            await backends.aclose()
             await hub.aclose()
 
     app = FastAPI(title="local-llm", description=DESCRIPTION, lifespan=lifespan)
 
-    async def claimed(make_reply: Callable[[], Awaitable[Reply]]) -> StreamingResponse:
-        """Run one request against llama-server, loading it first if it is unloaded."""
+    async def claimed(
+        name: str, make_reply: Callable[[Backend], Awaitable[Reply]]
+    ) -> StreamingResponse:
+        """Run one request against the model's llama-server, loading it first if it is down."""
         try:
-            await supervisor.begin(cfg.default_model)
-        except LoadError as e:
+            backend = await backends.begin(name)
+        except BusyError as e:
+            raise HTTPException(status_code=503, detail=str(e)) from e
+        except (LoadError, RegistryError) as e:
             raise HTTPException(status_code=503, detail=str(e)) from e
         try:
-            reply = await make_reply()
+            reply = await make_reply(backend)
         except BaseException:
-            await supervisor.end()
+            await backends.end(name)
             raise
 
         async def body() -> AsyncIterator[bytes]:
@@ -278,7 +247,7 @@ def create_app(
                 async for chunk in reply.chunks:
                     yield chunk
             finally:
-                await asyncio.shield(supervisor.end())
+                await asyncio.shield(backends.end(name))
 
         return StreamingResponse(body(), status_code=reply.status, headers=reply.headers)
 
@@ -299,13 +268,14 @@ def create_app(
                     return None
                 n *= 2
         working_set = int(cfg.working_set_gb * GIB) if cfg.working_set_gb else metal_working_set()
+        server = cfg.server(entry.name)
         try:
             result = estimate(
                 meta,
                 sum(f.bytes for f in entry.files),
-                cfg.kv_type,
-                cfg.slots,
-                cfg.ctx_per_slot,
+                server.kv_type,
+                server.slots,
+                server.ctx_per_slot,
                 cfg.fit_margin_gb,
                 working_set,
                 entry.args,
@@ -328,7 +298,7 @@ def create_app(
             effort=entry.effort,
             capabilities=entry.capabilities(),
             cutoff=entry.cutoff,
-            loaded=supervisor.loaded() and supervisor.model == entry.name,
+            loaded=backends.is_loaded(entry.name),
             download=downloads.progress(entry),
             fit=None,
         )
@@ -341,17 +311,29 @@ def create_app(
 
     @public.get("/health", summary="The proxy is up; never loads a model")
     async def health() -> Health:
-        return Health(status="ok", loaded=supervisor.loaded())
+        return Health(
+            status="ok",
+            loaded=backends.is_loaded(cfg.default_model),
+            models=[b.name for b in backends.loaded()],
+        )
 
     admin = APIRouter(prefix="/admin", tags=["admin"], dependencies=[guard])
 
     @admin.get(
         "/status",
-        summary="Loaded model, seconds until unload, each slot's state and the queue for one",
+        summary="Each model loaded or kept: seconds until unload, its slots and their queue",
     )
-    async def status() -> LiveStatus:
-        views, queue = await live.view(client if supervisor.loaded() else None)
-        return LiveStatus(**supervisor.status(), slots=views, queue=queue)
+    async def status() -> list[LiveStatus]:
+        return [await live_status(b) for b in backends.all() if b.loaded() or b.server.keep_loaded]
+
+    async def live_status(backend: Backend) -> LiveStatus:
+        views, queue = await backend.live.view(backend.client if backend.loaded() else None)
+        return LiveStatus(
+            **backend.supervisor.status(),
+            kept=backend.server.keep_loaded,
+            slots=views,
+            queue=queue,
+        )
 
     @admin.get("/models", summary="Registered models, download progress, which one is loaded")
     async def list_models() -> list[ModelView]:
@@ -417,7 +399,7 @@ def create_app(
 
     @admin.delete("/models/{name}", summary="Unregister a model and delete the files only it uses")
     async def delete_model(name: str) -> Freed:
-        if supervisor.loaded() and supervisor.model == name:
+        if backends.is_loaded(name):
             raise HTTPException(status_code=409, detail=f"{name} is loaded; unload it first")
         try:
             await downloads.cancel(name)
@@ -433,9 +415,10 @@ def create_app(
 
     @admin.delete("/cache", summary="Delete saved conversation states; 409 while busy")
     async def clear_cache() -> Freed:
-        if supervisor.inflight:
+        if any(b.supervisor.inflight for b in backends.all()):
             raise HTTPException(status_code=409, detail="requests in flight")
-        slots.forget()
+        for backend in backends.all():
+            backend.slots.forget()
         return Freed(freed_bytes=await asyncio.to_thread(storage.clear_slots))
 
     @admin.get("/speed", summary="Prefill and decode tokens/s by model, parameters, load, context")
@@ -449,23 +432,33 @@ def create_app(
     async def get_prompt() -> list[RulesStats]:
         return prompt.stats()
 
-    @admin.post("/load", summary="Load a model now, or switch to another; 409 while busy")
-    async def load(req: LoadRequest | None = None) -> Status:
+    @admin.post(
+        "/load",
+        summary="Load a model now, unloading another not kept loaded; 409 while that one is busy",
+    )
+    async def load(req: LoadRequest | None = None) -> LiveStatus:
+        name = (req.model if req else None) or cfg.default_model
         try:
-            await supervisor.load((req.model if req else None) or cfg.default_model)
+            backend = await backends.load(name)
         except BusyError as e:
             raise HTTPException(status_code=409, detail=str(e)) from e
-        except LoadError as e:
+        except (LoadError, RegistryError) as e:
             raise HTTPException(status_code=503, detail=str(e)) from e
-        return supervisor.status()
+        return await live_status(backend)
 
-    @admin.post("/unload", summary="Free the loaded model's memory now; 409 while busy")
-    async def unload() -> Status:
+    @admin.post(
+        "/unload",
+        summary="Free a model's memory now, or every loaded model's; 409 while busy. A kept one "
+        "comes back unless inside an unload window",
+    )
+    async def unload(req: LoadRequest | None = None) -> list[LiveStatus]:
         try:
-            await supervisor.unload()
+            await backends.unload(req.model if req else None)
         except BusyError as e:
             raise HTTPException(status_code=409, detail=str(e)) from e
-        return supervisor.status()
+        except RegistryError as e:
+            raise HTTPException(status_code=404, detail=str(e)) from e
+        return [await live_status(b) for b in backends.all()]
 
     inference = APIRouter(tags=["inference"], dependencies=[guard])
 
@@ -476,49 +469,48 @@ def create_app(
         return ApiModelList(data=[ApiModel(id=e.name) for e in registry.all()])
 
     async def start(
-        request: Request, body: dict[str, Any], path: str, note: str | None = None
+        request: Request, body: dict[str, Any], path: str, name: str, note: str | None = None
     ) -> StreamingResponse:
         query = request.url.query
 
-        async def run() -> Reply:
-            effort = registry.get(supervisor.model).effort if supervisor.model else {}
-            reply = await turns.run(path, query, request.headers, body, effort)
+        async def run(backend: Backend) -> Reply:
+            effort = registry.get(backend.name).effort
+            reply = await backend.turns.run(path, query, request.headers, body, effort)
             if note is None or reply.status != 200:
                 return reply
             stream = bool(body.get("stream"))
             return Reply(reply.status, reply.headers, append_note(reply.chunks, note, stream))
 
-        return await claimed(run)
+        return await claimed(name, run)
 
     async def generate(request: Request) -> Response:
-        """The OpenAI-shaped paths: a model the client names must be one the registry knows, or
-        the 404 carries the known names back before any weights load. Anthropic clients (Claude
-        Code, Desktop) name their own models and llama-server answers with the loaded one
-        whatever it is, so /v1/messages passes its name through unchecked."""
+        """The OpenAI-shaped paths go to the model the client names, loading it if needed; an
+        unknown one gets a 404 with the known and loaded names before any weights load. No name,
+        or an Anthropic client's own (Claude Code, Desktop), goes to the default model."""
         body: dict[str, Any] = await request.json()
         named = body.get("model")
-        if (
-            request.url.path != ANTHROPIC_MESSAGES
-            and isinstance(named, str)
-            and named
-            and not registry.has(named)
-        ):
+        if request.url.path == ANTHROPIC_MESSAGES or not isinstance(named, str) or not named:
+            return await start(request, body, request.url.path, cfg.default_model)
+        if not registry.has(named):
             names = [e.name for e in registry.all()]
+            loaded = [b.name for b in backends.loaded()]
             return JSONResponse(
                 status_code=404,
                 content={
                     "error": {
                         "message": (
                             f"Unknown model {named!r}; known models: "
-                            f"{', '.join(names) if names else 'none registered'}"
+                            f"{', '.join(names) if names else 'none registered'}; loaded: "
+                            f"{', '.join(loaded) if loaded else 'none'}"
                         ),
                         "type": "invalid_request_error",
                         "code": "model_not_found",
                         "models": names,
+                        "loaded": loaded,
                     }
                 },
             )
-        return await start(request, body, request.url.path)
+        return await start(request, body, request.url.path, named)
 
     async def generate_claude(request: Request) -> StreamingResponse:
         body: dict[str, Any] = await request.json()
@@ -529,7 +521,8 @@ def create_app(
         if flattened:
             log.info("%d tool_reference parts sent as text", flattened)
         _, note = prompt.rewrite(body)
-        return await start(request, body, "/v1/messages", note if first_turn(body) else None)
+        note = note if first_turn(body) else None
+        return await start(request, body, "/v1/messages", cfg.default_model, note)
 
     for path, what in GENERATION_PATHS.items():
         inference.add_api_route(
@@ -547,7 +540,8 @@ def create_app(
         raw = await request.body()
         query = request.url.query
         return await claimed(
-            lambda: client.forward(request.method, path, query, request.headers, raw or None)
+            cfg.default_model,
+            lambda b: b.client.forward(request.method, path, query, request.headers, raw or None),
         )
 
     @inference.api_route(

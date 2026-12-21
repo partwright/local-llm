@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+from dataclasses import replace
 from pathlib import Path
 
 import httpx
@@ -108,7 +109,10 @@ def test_storage_counts_shared_and_untracked_and_frees_only_own(tmp_path: Path) 
 def test_argv_carries_shard_alias_and_model_args(tmp_path: Path) -> None:
     e = entry("tiny", {"q4/m.gguf": b"x", "e.gguf_file": b"y"}, "e.gguf_file")
     e = ModelEntry(e.name, e.repo, e.revision, e.model, e.shard, ["--temp", "1.0"], e.files)
-    cmd = argv(config(tmp_path), e)
+    cmd = argv(config(tmp_path), e, 7)
+    assert cmd[cmd.index("--port") + 1] == "7"
+    slots = tmp_path / ".cache" / "slots" / "tiny"
+    assert cmd[cmd.index("--slot-save-path") + 1] == str(slots)
     folder = tmp_path / ".cache" / "models" / "Repo-GGUF"
     assert cmd[cmd.index("--model") + 1] == str(folder / "q4" / "m.gguf")
     assert cmd[cmd.index("--shard") + 1] == str(folder / "e.gguf_file")
@@ -118,7 +122,7 @@ def test_argv_carries_shard_alias_and_model_args(tmp_path: Path) -> None:
     with_projector = ModelEntry(
         e.name, e.repo, e.revision, e.model, None, [], e.files, projector="p.gguf"
     )
-    cmd = argv(config(tmp_path), with_projector)
+    cmd = argv(config(tmp_path), with_projector, 7)
     assert cmd[cmd.index("--mmproj") + 1] == str(folder / "p.gguf")
 
 
@@ -128,3 +132,12 @@ def test_vision_needs_a_projector_flag() -> None:
     for args in (["--mmproj", "p.gguf"], ["--mmproj=p.gguf"], ["-mm", "p.gguf"]):
         with_projector = ModelEntry(e.name, e.repo, e.revision, e.model, None, args, e.files)
         assert with_projector.capabilities() == [Capability.TEXT, Capability.VISION]
+
+
+def test_a_models_table_overrides_the_server_defaults(tmp_path: Path) -> None:
+    cfg = replace(config(tmp_path), models={"tiny": {"slots": 1, "ctx_per_slot": 1024}})
+    e = entry("tiny", {"q4/m.gguf": b"x"}, None)
+    cmd = argv(cfg, e, 7)
+    assert cmd[cmd.index("--parallel") + 1] == "1"
+    assert cmd[cmd.index("--ctx-size") + 1] == "1024"
+    assert cfg.server("other").slots == 2

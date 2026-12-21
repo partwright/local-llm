@@ -4,6 +4,7 @@ One responsibility a module in `local_llm/`; `app.py` only wires them into route
 
 | module                                  | owns                                                                              |
 |-----------------------------------------|-----------------------------------------------------------------------------------|
+| `backends.py`                           | a server per model, by the name a request gives; models kept loaded               |
 | `supervisor.py`                         | the llama-server process: load on demand, idle unload, never under a request      |
 | `launch.py`                             | its command line for a model, and the parameters speed is keyed by                |
 | `turns.py`                              | one generation on a slot: restore, stream, save, report timing                    |
@@ -27,5 +28,5 @@ One responsibility a module in `local_llm/`; `app.py` only wires them into route
   thermal pressure, GPU residency and power every 10 s (sudo); `tools/temps.py` the temperatures
   once, without sudo.
 - **State**, `~/.config/partlab/local-llm/` (the lab's per-project path; `--state` moves it):
-  `models/`, `models.json`, `slots/`, `speed.json`, `logs/`, `token`, the optional `config.toml`.
-  The app holds no state, so a deploy replaces it whole.
+  `models/`, `models.json`, `slots/<model>/`, `speed.json`, `logs/`, `token`, the optional
+  `config.toml`. The app holds no state, so a deploy replaces it whole.

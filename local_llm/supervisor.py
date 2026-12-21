@@ -127,21 +127,17 @@ class Supervisor:
             self.inflight -= 1
             self._last_used = time.monotonic()
 
-    async def reap_once(self) -> None:
+    async def reap_once(self, allowed: bool = True) -> None:
+        """`allowed`: whether idleness may unload it now (a kept model, outside its windows, not)."""
         async with self._lock:
             if self._proc is not None and self._proc.returncode is not None:
                 log.warning("llama-server exited %s on its own", self._proc.returncode)
                 self._proc = self.model = None
                 self._on_stop()
             idle = time.monotonic() - self._last_used
-            if self.loaded() and not self.inflight and 0 < self._idle_s < idle:
+            if allowed and self.loaded() and not self.inflight and 0 < self._idle_s < idle:
                 log.info("idle %.0f s, over idle_unload_minutes: unloading", idle)
                 await self._stop()
-
-    async def run_reaper(self, every_s: float) -> None:
-        while True:
-            await asyncio.sleep(every_s)
-            await self.reap_once()
 
     def status(self) -> Status:
         loaded = self.loaded()

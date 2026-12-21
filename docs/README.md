@@ -1,17 +1,18 @@
 # local-llm
 
-Qwen4-35B-A3B on a MacBook Pro M2 Max (64 GB) under llama.cpp's `llama-server`, shared by many agent
-clients through a slot proxy, optionally reachable from Kubernetes pods through a reverse tunnel.
-Built to serve opencode sandboxes as an eval arm; nothing in it is opencode-only except the
-Responses-API reshaping in the proxy.
+Qwen4-35B-A3B and Qwen3.6-35B-A3B on a MacBook Pro M2 Max (64 GB) under llama.cpp's `llama-server`,
+one server per model, shared by many agent clients through a slot proxy, optionally reachable from
+Kubernetes pods through a reverse tunnel. Built to serve opencode sandboxes as an eval arm; nothing
+in it is opencode-only except the Responses-API reshaping in the proxy.
 
 ```
 tailnet devices ──► tailscale serve :443 ──┐  (token required)
-this Mac ─────────────────────────────────┼─► local_llm :11434 ──► llama-server :11435 ──► GPU
-pods ──► Service ──► chisel pod ══ tunnel ═┘   (slot queue,        (2 slots x 128k,
-                                                state on SSD,       Q4 weights + IQ4_NL
-                                                starts/stops        engram, 27 GB)
-                                                llama-server)
+this Mac ─────────────────────────────────┼─► local_llm :11434 ─┬─► llama-server :11435 ──► GPU
+pods ──► Service ──► chisel pod ══ tunnel ═┘   (slot queues,     │    Qwen4, 1 slot x 128k,
+                                                state on SSD,     │    loaded on demand, 26 GB
+                                                a server per      └─► llama-server :11436
+                                                model)                 Qwen3.6, 1 slot x 32k,
+                                                                       kept loaded, 22 GB
 ```
 
 ## Run
@@ -31,22 +32,24 @@ the model GGUF (`mmproj-F16.gguf`, 0.9 GB for Qwen4), loaded with `--mmproj`: wi
 reads text only, whatever its card says, and an image gets a 500. `PATCH /admin/models/<name>` with
 `{"projector": "..."}` adds one to a registered model; only the new file downloads; `{"cutoff":
 {"earliest", "latest", "basis"}}` records the training cutoff. `config.toml` sets the default model,
-slots, context, KV type, idle unload (15 min) and the slot cache budget; a `config.toml` in the
-state directory overrides it key by key and survives a redeploy. Restart the agent after editing it
-(`launchctl kickstart -k gui/$(id -u)/local-llm.proxy`). Logs: `logs/proxy.log` in the state
-directory (turns with their timings, loads, refusals), `server.log` (llama-server). Changing the KV
-type invalidates the slot files: `DELETE /admin/cache`.
+slots, context, KV type, idle unload (15 min) and the slot cache budget, and each model's own values
+under `[models.<name>]`; a `config.toml` in the state directory overrides it key by key and survives
+a redeploy. Restart the agent after editing it (`launchctl kickstart -k
+gui/$(id -u)/local-llm.proxy`). Logs: `logs/proxy.log` in the state directory (turns with their
+timings, loads, refusals), `server-<model>.log` (llama-server). Changing the KV type invalidates the
+slot files: `DELETE /admin/cache`.
 
 ## Endpoints
 
 `GET /` lists every endpoint, whether it needs the token, and the token rule, without a token;
 `/openapi.json` and `/docs` describe the same routes, from the same route table. Generation paths
-(OpenAI, Responses, Anthropic Messages) run on a slot restored from SSD; the first request loads the
-default model (seconds when the files are in the page cache, longer cold). The OpenAI-shaped paths
-check the `model` a client names against the registry: an unknown one gets a 404 carrying the known
-names, before any weights load. Anthropic clients keep their own names, which llama-server answers
-with the loaded model whatever it is. `GET /v1/models` lists the registry in the OpenAI shape and
-never loads llama-server; any other path is forwarded to llama-server as is.
+(OpenAI, Responses, Anthropic Messages) run on a slot restored from SSD. The OpenAI-shaped paths go
+to the model the client names, loading it first if it is down (seconds when the files are in the
+page cache, longer cold); an unknown name gets a 404 carrying the known and the loaded names, before
+any weights load. No name, and an Anthropic client's own (Claude Code, Desktop), go to the default
+model. `/health` says whether the default model is loaded, which the launchers' warm start reads,
+and lists every loaded one. `GET /v1/models` lists the registry in the OpenAI shape and never loads
+llama-server; any other path is forwarded to llama-server as is.
 
 - **Adding a model estimates its memory** from the model file's GGUF header, read from the hub
   before the download (Qwen4's is 10.9 MB with its vocabulary): KV per token is attention layers
@@ -62,15 +65,24 @@ never loads llama-server; any other path is forwarded to llama-server as is.
   resuming after a restart; a file counts once its sha256 matches the hub's, since a download of the
   right size was corrupt twice. Deleting one removes the files no other model uses; a loaded model
   must be unloaded first.
-- **Status** (`GET /admin/status`) shows each slot live: restoring, queued (sent, not yet started by
-  llama-server), prefilling with percent and tokens/s, decoding with tokens/s, saving, or idle, and
-  whether it runs a turn or a prefix; plus the turns waiting for a slot. The proxy's own phase comes
-  from its turns; the rest from llama-server's `/slots` (`n_prompt_tokens`,
-  `n_prompt_tokens_processed`, `n_decoded` at b12977, no timings), asked only while loaded. The
-  prompt's total is counted once a turn on demand through llama-server's `input_tokens` and
-  `count_tokens` routes; rates run from when the request was sent and from the first streamed token,
-  so a non-streamed turn shows no decode rate. llama-server answers `/slots` between prompt batches,
-  so the call can wait one batch.
+- **Models side by side.** Each loaded model has its own llama-server, port (from `[server] port`
+  up), slot queue and slot folder (`slots/<model>/`). A model with `keep_loaded` loads when the
+  proxy starts and again whenever it is found down, beside any other; it unloads for idleness only
+  inside its `unload_windows`. A model not kept replaces any other not kept, refused with 409/503
+  while that one has requests in flight. Measured 2026-12-21 with Qwen4 (1 slot x 128k) and Qwen3.6
+  (2 x 128k) both loaded: 26.2 and 22.0 GB resident, no swap; decode 49.4 and 61.5 tok/s each
+  alone, 30.0 and 34.9 while both generate, since they share the memory bandwidth. `POST /admin/load
+  {"model"}` loads one now, `POST /admin/unload {"model"}` frees one, or every loaded one without a
+  name.
+- **Status** (`GET /admin/status`) lists each loaded or kept model; per model, each slot live:
+  restoring, queued (sent, not yet started by llama-server), prefilling with percent and tokens/s,
+  decoding with tokens/s, saving, or idle, and whether it runs a turn or a prefix; plus the turns
+  waiting for a slot. The proxy's own phase comes from its turns; the rest from llama-server's
+  `/slots` (`n_prompt_tokens`, `n_prompt_tokens_processed`, `n_decoded` at b12977, no timings),
+  asked only while loaded. The prompt's total is counted once a turn on demand through
+  llama-server's `input_tokens` and `count_tokens` routes; rates run from when the request was sent
+  and from the first streamed token, so a non-streamed turn shows no decode rate. llama-server
+  answers `/slots` between prompt batches, so the call can wait one batch.
 - **Storage** reports disk per model, weight files no model claims, and the slot cache, which
   `DELETE /admin/cache` empties (refused while a turn runs, since a turn may be restoring).
 - **Speed** comes from llama-server's `timings` (every streamed reply and non-streamed Chat and

@@ -53,6 +53,20 @@ def test_idle_unloads_and_calls_on_stop(tmp_path: Path) -> None:
     asyncio.run(run())
 
 
+def test_idle_waits_for_a_time_it_may_unload(tmp_path: Path) -> None:
+    async def run() -> None:
+        sup, stops = make(tmp_path, idle_s=0.2)
+        await sup.begin("q4")
+        await sup.end()
+        await asyncio.sleep(0.3)
+        await sup.reap_once(allowed=False)
+        assert sup.loaded() and stops == []
+        await sup.reap_once(allowed=True)
+        assert not sup.loaded()
+
+    asyncio.run(run())
+
+
 def test_never_unloads_under_a_request(tmp_path: Path) -> None:
     async def run() -> None:
         sup, _ = make(tmp_path, idle_s=0.2)

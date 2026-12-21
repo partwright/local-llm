@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TypedDict
 
-from .config import Config
+from .config import Config, Server
 from .registry import ModelEntry
 
 
@@ -17,13 +18,22 @@ class ServerParams(TypedDict):
     args: list[str]
 
 
-def server_params(cfg: Config, entry: ModelEntry) -> ServerParams:
+def server_params(server: Server, entry: ModelEntry) -> ServerParams:
     return ServerParams(
-        slots=cfg.slots, ctx_per_slot=cfg.ctx_per_slot, kv_type=cfg.kv_type, args=entry.args
+        slots=server.slots,
+        ctx_per_slot=server.ctx_per_slot,
+        kv_type=server.kv_type,
+        args=entry.args,
     )
 
 
-def argv(cfg: Config, entry: ModelEntry) -> list[str]:
+def slots_dir(cfg: Config, model: str) -> Path:
+    """Each model's own: a state saved by one is garbage to another."""
+    return cfg.state / "slots" / model
+
+
+def argv(cfg: Config, entry: ModelEntry, port: int) -> list[str]:
+    server = cfg.server(entry.name)
     folder = entry.folder(cfg.state / "models")
     shard = ["--shard", str(folder / entry.shard)] if entry.shard else []
     projector = ["--mmproj", str(folder / entry.projector)] if entry.projector else []
@@ -34,17 +44,17 @@ def argv(cfg: Config, entry: ModelEntry) -> list[str]:
         *projector,
         "--alias", entry.name,
         "--host", "127.0.0.1",
-        "--port", str(cfg.server_port),
-        "--parallel", str(cfg.slots),
-        "--ctx-size", str(cfg.slots * cfg.ctx_per_slot),
+        "--port", str(port),
+        "--parallel", str(server.slots),
+        "--ctx-size", str(server.slots * server.ctx_per_slot),
         "--flash-attn", "on",
         # the proxy restores state from files; llama-server's RAM prompt cache would double it
         "--cache-ram", "0",
-        "--cache-type-k", cfg.kv_type,
-        "--cache-type-v", cfg.kv_type,
-        "--slot-save-path", str(cfg.state / "slots"),
+        "--cache-type-k", server.kv_type,
+        "--cache-type-v", server.kv_type,
+        "--slot-save-path", str(slots_dir(cfg, entry.name)),
         "--load-mode", "mmap",
         "--metrics",
-        "--log-file", str(cfg.state / "logs" / "server.log"),
+        "--log-file", str(cfg.state / "logs" / f"server-{entry.name}.log"),
         *entry.args,
     ]  # fmt: skip

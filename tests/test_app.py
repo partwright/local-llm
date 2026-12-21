@@ -3,6 +3,7 @@ model add and delete, storage and cache, slot-pinned turns and their speed."""
 
 import time
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import httpx
@@ -20,12 +21,12 @@ FILES = {"q4/tiny.gguf": b"w" * 64, "engram.gguf_file": b"e" * 16, "mmproj.gguf"
 
 @pytest.fixture
 def env(tmp_path: Path) -> Iterator[tuple[TestClient, FakeLlama, str, Path]]:
-    fake = FakeLlama(tmp_path / ".cache" / "slots")
+    fake = FakeLlama(tmp_path / ".cache" / "slots" / "tiny")
     app = create_app(
         config(tmp_path),
         transport=httpx.MockTransport(fake),
         hub_transport=httpx.MockTransport(FakeHub(FILES)),
-        command=lambda entry: SLEEPER,
+        command=lambda entry, port: SLEEPER,
     )
     with TestClient(app) as client:
         token = (tmp_path / ".cache" / "token").read_text().strip()
@@ -105,7 +106,7 @@ def test_adding_a_model_estimates_its_memory_and_warns(tmp_path: Path) -> None:
         cfg,
         transport=httpx.MockTransport(FakeLlama()),
         hub_transport=httpx.MockTransport(FakeHub(files)),
-        command=lambda entry: SLEEPER,
+        command=lambda entry, port: SLEEPER,
     )
     with TestClient(app) as client:
         r = client.post(
@@ -140,7 +141,7 @@ def test_turn_pins_a_slot_saves_and_records_speed(env) -> None:
     assert r.status_code == 200 and r.json()["choices"][0]["message"]["content"] == "pong"
     assert fake.generations[0]["id_slot"] == 0
     assert fake.calls == [("/slots/0", "erase"), ("/slots/0", "save")]
-    status = client.get("/admin/status").json()
+    (status,) = client.get("/admin/status").json()
     assert status["model"] == "tiny" and status["inflight"] == 0 and status["queue"] == []
     assert [(s["id"], s["state"]) for s in status["slots"]] == [(0, "idle"), (1, "idle")]
 
@@ -174,7 +175,7 @@ def test_first_conversation_saves_its_lead_and_the_next_starts_from_it(env) -> N
         client.post("/admin/unload")  # slots forget what they hold: every start is a restore
 
     chat("first")
-    (prefix,) = (root / ".cache" / "slots").glob("prefix-*.bin")
+    (prefix,) = (root / ".cache" / "slots" / "tiny").glob("prefix-*.bin")
     assert [a for _, a in fake.calls] == ["erase", "prefill", "save", "save"]
     (read,) = fake.prefills
     assert read.endswith("<|im_end|>\n") and fake.renders[-1].startswith(read)
@@ -206,13 +207,15 @@ def test_third_conversation_starts_from_the_prefix_two_parted_at(env) -> None:
     wait_for(lambda: len(fake.prefills) == 2)
     shared = fake.prefills[-1]
     assert shared.endswith("rules \n") and fake.renders[-1].startswith(shared)
-    wait_for(lambda: len(list((root / ".cache" / "slots").glob("prefix-*.bin"))) == 2)
+    wait_for(lambda: len(list((root / ".cache" / "slots" / "tiny").glob("prefix-*.bin"))) == 2)
     fake.calls.clear()
     chat("third")
     assert [a for _, a in fake.calls][:2] == ["restore", "save"]
     assert fake.renders[-1].startswith(shared) and len(fake.prefills) == 2
     snapshot = fake.restored[-1]
-    assert snapshot.startswith("prefix-") and (root / ".cache" / "slots" / snapshot).exists()
+    assert (
+        snapshot.startswith("prefix-") and (root / ".cache" / "slots" / "tiny" / snapshot).exists()
+    )
 
 
 def test_cutoff_set_per_model_survives_a_restart(env) -> None:
@@ -249,7 +252,7 @@ def test_loaded_model_cannot_be_deleted_and_cache_clears(env) -> None:
     (slots / "x.bin").write_bytes(b"s" * 9)
     assert client.get("/admin/storage").json()["cache"]["slot_bytes"] == 9
     assert client.delete("/admin/cache").json() == {"freed_bytes": 9}
-    assert client.post("/admin/unload").json()["loaded"] is False
+    assert [m["loaded"] for m in client.post("/admin/unload").json()] == [False]
 
 
 def test_other_paths_pass_through(env) -> None:
@@ -267,7 +270,7 @@ def test_models_endpoint_lists_the_registry_without_loading(env) -> None:
         "object": "list",
         "data": [{"id": "tiny", "object": "model", "owned_by": "local-llm"}],
     }
-    assert client.get("/admin/status").json()["loaded"] is False  # a listing loads nothing
+    assert client.get("/admin/status").json() == []  # a listing loads nothing
     assert client.get("/v1/models", headers=REMOTE).status_code == 401
 
 
@@ -281,7 +284,7 @@ def test_unknown_model_gets_404_with_the_known_names(env) -> None:
     assert error["code"] == "model_not_found" and error["models"] == ["tiny"]
     assert "nope" in error["message"] and "tiny" in error["message"]
     assert fake.generations == []
-    assert client.get("/admin/status").json()["loaded"] is False  # a wrong name loads nothing
+    assert client.get("/admin/status").json() == []  # a wrong name loads nothing
 
 
 def test_unknown_model_with_an_empty_registry(env) -> None:
@@ -360,3 +363,54 @@ def test_claude_route_rewrites_the_prompt_and_reports_drift_once(env) -> None:
     (stats,) = client.get("/admin/prompt").json()
     assert stats["rules"] == "local-agent/2.1.9999" and stats["requests"] == 2
     assert stats["drifted"] == 2 and stats["drifting"] and stats["last_report"].endswith(".md")
+
+
+def add_named(client: TestClient, name: str) -> None:
+    r = client.post(
+        "/admin/models", json={"name": name, "repo": "org/Repo-GGUF", "model": "q4/tiny.gguf"}
+    )
+    assert r.status_code == 202, r.text
+    wait_for(lambda: client.get(f"/admin/models/{name}").json()["download"]["state"] == "ready")
+
+
+def test_each_named_model_runs_beside_a_kept_one(tmp_path: Path) -> None:
+    fake = FakeLlama()
+    cfg = replace(config(tmp_path), models={"kept": {"keep_loaded": True, "slots": 1}})
+    started: list[tuple[str, int]] = []
+
+    def command(entry, port: int) -> list[str]:
+        started.append((entry.name, port))
+        return SLEEPER
+
+    app = create_app(
+        cfg,
+        transport=httpx.MockTransport(fake),
+        hub_transport=httpx.MockTransport(FakeHub(FILES)),
+        command=command,
+        reap_every_s=0.05,
+    )
+    with TestClient(app) as client:
+        for name in ("kept", "tiny", "small"):
+            add_named(client, name)
+        wait_for(lambda: client.get("/health").json()["models"] == ["kept"])
+        chat = {"messages": [{"role": "user", "content": "hi"}]}
+        assert (
+            client.post("/v1/chat/completions", json={**chat, "model": "tiny"}).status_code == 200
+        )
+        assert sorted(client.get("/health").json()["models"]) == ["kept", "tiny"]
+        assert client.get("/health").json()["loaded"] is True  # the default model is up
+        # Another model not kept replaces the first, never the kept one.
+        assert (
+            client.post("/v1/chat/completions", json={**chat, "model": "small"}).status_code == 200
+        )
+        assert sorted(client.get("/health").json()["models"]) == ["kept", "small"]
+        assert client.get("/health").json()["loaded"] is False
+        ports = dict(started)
+        assert len(set(ports.values())) == 3
+        status = {m["model"]: m for m in client.get("/admin/status").json()}
+        assert status["kept"]["kept"] is True and len(status["kept"]["slots"]) == 1
+        # A kept model unloaded by hand comes back outside an unload window.
+        client.post("/admin/unload", json={"model": "kept"})
+        wait_for(lambda: "kept" in client.get("/health").json()["models"])
+        r = client.post("/v1/chat/completions", json={**chat, "model": "nope"})
+        assert r.status_code == 404 and sorted(r.json()["error"]["loaded"]) == ["kept", "small"]
