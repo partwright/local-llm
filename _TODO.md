@@ -9,7 +9,7 @@
   PrefixCache), built on the first conversation
 
 26.12.21 · impact: med · effort: 4h
-- 📈 Per-slot live state in `/admin/status` (queued, restoring, prefill %, decode t/s) from
+- ✅ 📈 Per-slot live state in `/admin/status` (queued, restoring, prefill %, decode t/s) from
   llama-server's `/slots`
 
 26.12.21 · impact: low · effort: 1h

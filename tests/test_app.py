@@ -116,7 +116,8 @@ def test_turn_pins_a_slot_saves_and_records_speed(env) -> None:
     assert fake.generations[0]["id_slot"] == 0
     assert fake.calls == [("/slots/0", "erase"), ("/slots/0", "save")]
     status = client.get("/admin/status").json()
-    assert status["model"] == "tiny" and status["inflight"] == 0
+    assert status["model"] == "tiny" and status["inflight"] == 0 and status["queue"] == []
+    assert [(s["id"], s["state"]) for s in status["slots"]] == [(0, "idle"), (1, "idle")]
 
     fake.calls.clear()  # the next turn of the same conversation finds its slot current
     client.post("/v1/chat/completions", json=body)

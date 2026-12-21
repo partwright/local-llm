@@ -62,6 +62,10 @@ class FakeLlama:
         path = request.url.path
         if path == "/health":
             return httpx.Response(200, json={"status": "ok"})
+        if path == "/slots" and request.method == "GET":
+            return httpx.Response(200, json=[{"id": i, "is_processing": False} for i in range(2)])
+        if path.endswith(("/input_tokens", "/count_tokens")):
+            return httpx.Response(200, json={"input_tokens": 1000})
         if path == "/apply-template":
             return httpx.Response(200, json={"prompt": render(json.loads(request.content))})
         if path == "/tokenize":

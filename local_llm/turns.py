@@ -21,6 +21,7 @@ from .conversation import (
     map_effort,
     normalize_responses_input,
 )
+from .live import COUNT_PATHS, Live, State, Work
 from .meter import Meter, Timing
 from .prefix import Chain, Lead, chain_of, exact_prefix, lead_of
 from .slots import Match, SlotQueue, SlotStore
@@ -41,7 +42,9 @@ class Turns:
         on_timing: OnTiming,
         prefix_min_chars: int,
         hold: Hold,
+        live: Live,
     ) -> None:
+        self._live = live
         self._min_chars = prefix_min_chars
         self._client = client
         self._slots = slots
@@ -79,10 +82,15 @@ class Turns:
         new = bool(key) and not self._store.has(key or "")
         match = self._store.match(chain, self._min_chars) if new and chain else None
         t0 = time.monotonic()
-        slot, current = await self._slots.acquire(key)
+        ticket = self._live.waiting(Work.TURN, key)
+        try:
+            slot, current = await self._slots.acquire(key)
+        finally:
+            self._live.placed(ticket)
         waited = time.monotonic() - t0
         turn = self._started()
         try:
+            self._live.start(slot, Work.TURN, key, State.QUEUED if current else State.RESTORING)
             restored = None
             if not current:
                 if key and not new:
@@ -108,11 +116,16 @@ class Turns:
             body["id_slot"] = slot
             sent = time.monotonic()
             meter = Meter(sent)
+            activity = self._live.start(slot, Work.TURN, key, State.QUEUED)
+            activity.meter = meter
+            if path in COUNT_PATHS:
+                activity.count = (COUNT_PATHS[path], body)
             upstream = await self._client.forward(
                 "POST", path, query, headers, json.dumps(body).encode()
             )
         except BaseException:
             self._peaks.pop(turn, None)
+            self._live.done(slot)
             await self._slots.release(slot)
             raise
 
@@ -141,12 +154,15 @@ class Turns:
         """Read `text` alone into a clean slot and save it as a prefix; the tokens saved."""
         t0 = time.monotonic()
         await self._client.slot_action(slot, "erase")
+        activity = self._live.start(slot, Work.PREFIX, name, State.QUEUED)
+        activity.count = ("/tokenize", {"content": text, "add_special": False})
         done = await self._client.post_json(
             "/completion",
             {"prompt": text, "n_predict": 0, "cache_prompt": True, "id_slot": slot},
         )
         if done is None:
             return None
+        self._live.phase(slot, State.SAVING)
         saved = (await self._client.slot_action(slot, "save", name)).get("n_saved")
         if not isinstance(saved, int):
             return None
@@ -195,10 +211,15 @@ class Turns:
                         "no prefix snapshot: conversations part at char %d, no boundary", chars
                     )
                     return
-                slot, _ = await self._slots.acquire(None)
+                ticket = self._live.waiting(Work.PREFIX, name)
+                try:
+                    slot, _ = await self._slots.acquire(None)
+                finally:
+                    self._live.placed(ticket)
                 try:
                     await self._prefill(slot, text, name, entries)
                 finally:
+                    self._live.done(slot)
                     await self._slots.release(slot)
         except Exception:
             log.exception("prefix snapshot %s failed", name)
@@ -217,6 +238,7 @@ class Turns:
         try:
             saved = None
             if key:
+                self._live.phase(slot, State.SAVING)
                 saved = (await self._client.slot_action(slot, "save", key)).get("n_saved")
                 if isinstance(saved, int):
                     self._store.remember(key, chain.entries if chain else [], saved)
@@ -237,5 +259,6 @@ class Turns:
                 else "no timing",
             )
         finally:
+            self._live.done(slot)
             await self._slots.release(slot)
             self._store.evict()

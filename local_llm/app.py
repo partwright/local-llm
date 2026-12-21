@@ -20,6 +20,7 @@ from .conversation import flatten_tool_references
 from .downloads import Downloads, Progress
 from .hub import Hub, HubError
 from .launch import argv, server_params
+from .live import Live, QueueView, SlotView
 from .meter import Timing
 from .prompt import PromptRules, RulesStats, append_note, first_turn, strip_notes
 from .registry import Capability, Cutoff, ModelEntry, Registry, RegistryError
@@ -130,6 +131,17 @@ class ModelView(BaseModel):
     download: Progress
 
 
+class LiveStatus(BaseModel):
+    loaded: bool
+    model: str | None
+    pid: int | None
+    inflight: int
+    idle_s: int
+    unload_in_s: int | None
+    slots: list[SlotView]
+    queue: list[QueueView]
+
+
 class Freed(BaseModel):
     freed_bytes: int
 
@@ -210,7 +222,8 @@ def create_app(
         finally:
             await supervisor.end()
 
-    turns = Turns(client, slots, store, record, cfg.prefix_min_chars, held)
+    live = Live(cfg.slots)
+    turns = Turns(client, slots, store, record, cfg.prefix_min_chars, held, live)
     guard = Depends(TokenGuard(load_or_create_token(cfg.state / "token")))
 
     @asynccontextmanager
@@ -279,9 +292,13 @@ def create_app(
 
     admin = APIRouter(prefix="/admin", tags=["admin"], dependencies=[guard])
 
-    @admin.get("/status", summary="Loaded model, requests in flight, seconds until unload")
-    async def status() -> Status:
-        return supervisor.status()
+    @admin.get(
+        "/status",
+        summary="Loaded model, seconds until unload, each slot's state and the queue for one",
+    )
+    async def status() -> LiveStatus:
+        views, queue = await live.view(client if supervisor.loaded() else None)
+        return LiveStatus(**supervisor.status(), slots=views, queue=queue)
 
     @admin.get("/models", summary="Registered models, download progress, which one is loaded")
     async def list_models() -> list[ModelView]:

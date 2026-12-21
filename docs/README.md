@@ -50,6 +50,15 @@ path is forwarded to llama-server as is.
   background, resuming after a restart; a file counts once its sha256 matches the hub's, since a
   download of the right size was corrupt twice. Deleting one removes the files no other model
   uses; a loaded model must be unloaded first.
+- **Status** (`GET /admin/status`) shows each slot live: restoring, queued (sent, not yet started
+  by llama-server), prefilling with percent and tokens/s, decoding with tokens/s, saving, or idle,
+  and whether it runs a turn or a prefix; plus the turns waiting for a slot. The proxy's own phase
+  comes from its turns; the rest from llama-server's `/slots` (`n_prompt_tokens`,
+  `n_prompt_tokens_processed`, `n_decoded` at b12977, no timings), asked only while loaded. The
+  prompt's total is counted once a turn on demand through llama-server's `input_tokens` and
+  `count_tokens` routes; rates run from when the request was sent and from the first streamed
+  token, so a non-streamed turn shows no decode rate. llama-server answers `/slots` between prompt
+  batches, so the call can wait one batch.
 - **Storage** reports disk per model, weight files no model claims, and the slot cache, which
   `DELETE /admin/cache` empties (refused while a turn runs, since a turn may be restoring).
 - **Speed** comes from llama-server's `timings` (every streamed reply and non-streamed Chat and

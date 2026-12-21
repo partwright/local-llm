@@ -8,6 +8,7 @@ One responsibility a module in `local_llm/`; `app.py` only wires them into route
 | `launch.py` | its command line for a model, and the parameters speed is keyed by |
 | `turns.py` | one generation on a slot: restore, stream, save, report timing |
 | `slots.py` | the slot queue with affinity, and the state files on SSD |
+| `live.py` | what each slot does right now, for `/admin/status` |
 | `upstream.py` | HTTP to llama-server |
 | `conversation.py` | which conversation a request continues; Responses reshaping |
 | `prefix.py` | a request's lead as llama-server renders it, its chain, its exact rendered prefix |

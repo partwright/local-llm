@@ -56,6 +56,11 @@ class Meter:
         self._timings: dict[str, Any] | None = None
         self._usage: dict[str, Any] | None = None
 
+    @property
+    def first_delta(self) -> float | None:
+        """When the first generated text arrived, on the meter's clock."""
+        return self._first_delta
+
     def feed(self, chunk: bytes) -> None:
         now = self._clock()
         self._last = now
