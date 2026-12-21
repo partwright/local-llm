@@ -7,7 +7,7 @@ import pytest
 
 from .chat import Json, chat, filler, prompt_tokens, reused
 
-# 10.6k characters, past config.toml's prefix_min_chars of 8192; 5k tokens on Qwen2.5's vocabulary
+# 10.6k characters, past config.toml's [prefix] min_chars of 8192; 5k tokens on Qwen2.5's vocabulary
 SYSTEM_WORDS = 1000
 SHARE = 0.8  # of the shared prompt a later turn must take from the cache
 

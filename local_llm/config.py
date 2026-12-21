@@ -105,7 +105,6 @@ class Config:
     kv_type: str
     idle_unload_s: float
     slot_cache_gb: float
-    prefix_min_chars: int
     drift_max_distance: float
     fit_margin_gb: float
     seams: dict[str, dict[str, Any]] = field(default_factory=dict)  # [<kind>] tables as merged
@@ -161,7 +160,6 @@ class Config:
             kv_type=server["kv_type"],
             idle_unload_s=server["idle_unload_minutes"] * 60,
             slot_cache_gb=server["slot_cache_gb"],
-            prefix_min_chars=server["prefix_min_chars"],
             drift_max_distance=claude["drift_max_distance"],
             fit_margin_gb=raw["fit"]["margin_gb"],
             seams={kind: raw[kind] for kind in SEAMS if kind in raw},

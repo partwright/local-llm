@@ -24,6 +24,9 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
   mask or the fastest cores from sysfs), `--batch-size`, extra flags and environment from config;
   the Android overlay carries coderote's phone setup. The `progress` seam reads slot work from
   `/slots` or the server's log, which also shows a cancelled request.
+- The `prefix` seam picks how a new conversation starts: `chain` (the Mac: leads and snapshots
+  where conversations part, `min_chars` moved from `[server]` to `[prefix]`) or `last-special`
+  (Android: coderote's one saved lead per model, nothing in the background).
 - The fit counts KV as llama.cpp allocates it: Gemma's sliding-window layers hold a window, its
   shared layers none, and the header read stops at the architecture's keys (4 MB, not 16).
 - Models, storage and speed through the admin API: pinned Hugging Face revisions, sha256-checked

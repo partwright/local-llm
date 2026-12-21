@@ -10,6 +10,11 @@ share = 0.4
 # The models offered on the phone: small ones that fit beside the OS, and Qwen4 streamed from flash.
 vetted = "platforms/catalogue/android.toml"
 
+[prefix]
+# One slot and a slow CPU: a background snapshot would hold the slot through minutes of prefill,
+# and the 35B's lead is ~226 MB of flash a copy (coderote, docs/local-model-phone-cpu.md).
+use = "last-special"
+
 [engine]
 # coderote's measured setup on the S26 Ultra: 4 threads pinned to the top-clocked cores (cpu6-7 at
 # 4.74 GHz, then cpu0-1: 0xc3), where more threads only split the same cores.

@@ -233,6 +233,7 @@ def create_app(
     budget = (plugins.budget or build_seam(Kind.BUDGET, cfg.seams.get(Kind.BUDGET))).bytes()
     engine = plugins.engine or build_seam(Kind.ENGINE, cfg.seams.get(Kind.ENGINE))
     progress = plugins.progress or build_seam(Kind.PROGRESS, cfg.seams.get(Kind.PROGRESS))
+    prefix = plugins.prefix or build_seam(Kind.PREFIX, cfg.seams.get(Kind.PREFIX))
     log.info("memory budget %.1f GiB", budget / GIB)
     registry = Registry(cfg.state / "models.json")
     storage = Storage(cfg.state)
@@ -241,7 +242,7 @@ def create_app(
     downloads = Downloads(hub, registry, storage.models_root)
     speed = SpeedStats(cfg.state / "speed.json")
     prompt = PromptRules(cfg.state, cfg.state / "logs", cfg.drift_max_distance)
-    backends = Backends(cfg, registry, speed, engine, progress, transport)
+    backends = Backends(cfg, registry, speed, engine, progress, prefix, transport)
     speech = Speech(cfg.asr, cfg.state, plugins, hub_transport)
 
     guard = Depends(TokenGuard(load_or_create_token(cfg.state / "token")))

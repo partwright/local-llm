@@ -18,10 +18,6 @@ kv_type = "q8_0"
 idle_unload_minutes = 15
 # SSD budget for saved conversation states (about 3 GB each at 128k); oldest go first.
 slot_cache_gb = 40
-# Conversations sharing at least this many leading characters (tools, system prompt) get a saved
-# snapshot of that prefix, so the next new one reads only what follows it; a first conversation
-# saves its lead when the lead is at least this long.
-prefix_min_chars = 8192
 
 # Each model's own values for the [server] keys above, plus:
 #   keep_loaded: loaded when the proxy starts and again whenever it is found down, beside any other
@@ -75,6 +71,18 @@ use = "llama-server"
 #     batch, and a request whose client left shows as cancelled.
 [progress]
 use = "slots"
+
+# How a new conversation starts from what earlier ones share (tools, system prompt), cut at a
+# template boundary so a recurrent model's state stays reusable (docs/design-prefix.md):
+#   use = "chain": a lead saved per client, and a snapshot wherever two conversations part, made
+#     in the background on a free slot; many files, the most reuse. Option min_chars: leading
+#     characters shared before anything is saved.
+#   use = "last-special": one saved lead per model, replaced by the next new conversation with
+#     another; one file, no background work (coderote's PrefixCache).
+#   use = "pkg.mod:Attr": your own class with open(host, slot, opening).
+[prefix]
+use = "chain"
+min_chars = 8192
 
 [claude]
 # The /claude route rewrites Claude's system prompt by rules per client version

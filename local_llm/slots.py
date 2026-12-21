@@ -80,6 +80,16 @@ class SlotStore:
         """The prefix a saved state starts with, so a new conversation can start from it."""
         self._prefix(name).write_text(json.dumps({"chain": chain, "tokens": tokens}))
 
+    def saved_chain(self, name: str) -> list[str] | None:
+        """The chain a saved state starts with; None when the state or its chain is gone."""
+        if not self.has(name):
+            return None
+        try:
+            return json.loads(self._prefix(name).read_text())["chain"]
+        except (OSError, ValueError, KeyError) as e:
+            log.warning("no prefix chain for %s: %s", name, e)
+            return None
+
     def match(self, chain: Chain, min_chars: int) -> Match:
         """Where a new conversation can start, and whether another one parted from it, counting
         only what shares at least `min_chars` of leading text."""

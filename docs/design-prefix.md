@@ -32,3 +32,13 @@
   sharing a 67k-character system prompt and 20 tools (2026-12-21,
   `.cache/local-llm/verify/exact_prefix.py`): the first read and saved the 32,802-token lead in 60.7
   s, the second restored it and read 14 tokens, 0.71 s end to end.
+- **Two strategies behind the `prefix` seam** ([prefixes.py](../local_llm/prefixes.py)). Both cut
+  the same way; they differ in what they keep. `chain` (the Mac) keeps a lead per client and a
+  snapshot per parting, over `min_chars`, the snapshot prefilled on a free slot in the background.
+  `last-special` (the phone) is coderote's `PrefixCache`: one `lead.bin` per model, replaced by the
+  next new conversation with another lead; nothing runs in the background, which on one slot and a
+  CPU would hold the slot through minutes of prefill, and the 35B's lead stays one ~226 MB file
+  ([local-model-phone-cpu.md](../../../mobile/coderote/docs/local-model-phone-cpu.md)). Two clients
+  alternating leads rebuild it each new conversation, at the cost of one save, since the turn goes
+  on from the rebuilt lead. A conversation with an earlier reply but no state of its own (evicted,
+  or the server restarted) restores a matching lead and never replaces it.

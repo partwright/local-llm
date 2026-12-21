@@ -16,6 +16,7 @@ from .budget import Budget
 if TYPE_CHECKING:  # both import config, which imports this module
     from .asr.protocols import Postprocess, Recogniser
     from .engine import Engine
+    from .prefixes import Prefix
     from .progress import Progress
 
 
@@ -34,7 +35,10 @@ BUILTIN: dict[Kind, dict[str, str]] = {
         "meminfo": "local_llm.budget:MemInfo",
         "fixed": "local_llm.budget:Fixed",
     },
-    Kind.PREFIX: {},
+    Kind.PREFIX: {
+        "chain": "local_llm.prefixes:Chained",
+        "last-special": "local_llm.prefixes:LastSpecial",
+    },
     Kind.ENGINE: {"llama-server": "local_llm.engine:LlamaServer"},
     Kind.PROGRESS: {
         "slots": "local_llm.progress:Slots",
@@ -57,6 +61,7 @@ class Plugins:
     """Instances from code; each one set replaces its seam's config table."""
 
     budget: Budget | None = None
+    prefix: Prefix | None = None
     engine: Engine | None = None
     progress: Progress | None = None
     recognisers: dict[str, Recogniser] | None = None  # by name, over config's of that name

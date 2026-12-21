@@ -47,6 +47,17 @@ def conversation_key(body: Json) -> str | None:
     return hashlib.sha256(joined.encode()).hexdigest()[:32] + ".bin"
 
 
+def continues(body: Json) -> bool:
+    """The request carries an earlier reply: Chat or Anthropic messages, or Responses items."""
+    items = body.get("messages") or body.get("input")
+    if not isinstance(items, list):
+        return False
+    return any(
+        isinstance(m, dict) and (m.get("role") == "assistant" or m.get("type") == "function_call")
+        for m in items
+    )
+
+
 def key_trace(body: Json) -> str:
     """Six hex digits per block of each key part, `*` where it carries cache_control: two turns
     of one conversation with different keys show which block moved."""

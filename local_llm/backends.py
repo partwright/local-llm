@@ -18,6 +18,7 @@ from .engine import Engine
 from .launch import server_log, server_params, slots_dir
 from .live import Live
 from .meter import Timing
+from .prefixes import Prefix
 from .progress import Progress
 from .registry import ModelEntry, Registry, RegistryError
 from .slots import SlotQueue, SlotStore
@@ -53,6 +54,7 @@ class Backends:
         speed: SpeedStats,
         engine: Engine,
         progress: Progress,
+        prefix: Prefix,
         transport: httpx.AsyncBaseTransport | None = None,
         clock: Callable[[], datetime.time] = lambda: datetime.datetime.now().time(),
     ) -> None:
@@ -61,6 +63,7 @@ class Backends:
         self._speed = speed
         self._engine = engine
         self._progress = progress
+        self._prefix = prefix
         self._transport = transport
         self._clock = clock
         self._by_name: dict[str, Backend] = {}
@@ -100,9 +103,7 @@ class Backends:
             self._speed.record(name, params, streams, timing)
 
         live = Live(server.slots, self._progress, server_log(cfg, name))
-        turns = Turns(
-            client, slots, store, record, cfg.prefix_min_chars, lambda: self.held(name), live
-        )
+        turns = Turns(client, slots, store, record, self._prefix, lambda: self.held(name), live)
         backend = Backend(name, port, server, client, supervisor, slots, store, live, turns)
         self._by_name[name] = backend
         return backend

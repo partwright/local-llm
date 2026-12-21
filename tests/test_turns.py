@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from local_llm.live import Live
+from local_llm.prefixes import Chained
 from local_llm.progress import Slots
 from local_llm.slots import SlotQueue, SlotStore
 from local_llm.turns import Turns
@@ -43,7 +44,7 @@ def test_the_reply_ends_before_the_save_and_the_next_turn_waits(tmp_path: Path) 
             SlotQueue(1),
             SlotStore(tmp_path, 2**30),
             lambda streams, timing: None,
-            10**9,
+            Chained(10**9),
             contextlib.nullcontext,  # type: ignore[arg-type]
             Live(1, Slots(), tmp_path / "server.log"),
         )

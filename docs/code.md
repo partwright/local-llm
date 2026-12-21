@@ -8,13 +8,14 @@ One responsibility a module in `local_llm/`; `app.py` only wires them into route
 | `supervisor.py`                         | the llama-server process: load on demand, idle unload, never under a request      |
 | `launch.py`                             | where a model's server keeps slot files and its log; what speed is keyed by       |
 | `engine.py`                             | the `engine` seam: llama-server's argv and env, threads and core pinning          |
-| `turns.py`                              | one generation on a slot: restore, stream, save, report timing                    |
+| `turns.py`                              | one generation on a slot: restore or open by the seam, stream, save, timing       |
 | `slots.py`                              | the slot queue with affinity, and the state files on SSD                          |
 | `live.py`                               | what each slot does right now, for `/admin/status`                                |
 | `progress.py`                           | the `progress` seam: a slot's work from `/slots` or from the server's log         |
 | `upstream.py`                           | HTTP to llama-server                                                              |
 | `conversation.py`                       | which conversation a request continues; Responses reshaping                       |
 | `prefix.py`                             | a request's lead as llama-server renders it, its chain, its exact rendered prefix |
+| `prefixes.py`                           | the `prefix` seam: `chain` snapshots, or `last-special`'s one lead per model      |
 | `prompt.py`                             | Claude's system prompt by rules per client version, drift and its report          |
 | `registry.py`, `hub.py`, `downloads.py` | the model list, Hugging Face, background downloads                                |
 | `catalogue.py`                          | the platform's vetted models, search and pick beyond them, split GGUF parts       |

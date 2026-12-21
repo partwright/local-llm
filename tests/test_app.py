@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from local_llm.app import create_app
 from local_llm.budget import Fixed
 from local_llm.plugins import Plugins
+from local_llm.prefixes import LEAD_FILE, LastSpecial
 from local_llm.prompt import BILLING, NOTE_MARK
 from local_llm.registry import Cutoff, Registry
 from tests.fakes import FakeEngine, FakeHub, FakeLlama, config
@@ -218,6 +219,39 @@ def test_third_conversation_starts_from_the_prefix_two_parted_at(env) -> None:
     assert (
         snapshot.startswith("prefix-") and (root / ".cache" / "slots" / "tiny" / snapshot).exists()
     )
+
+
+def test_last_special_keeps_one_lead_a_model_and_a_resumed_one_never_replaces_it(
+    tmp_path: Path,
+) -> None:
+    fake = FakeLlama(tmp_path / ".cache" / "slots" / "tiny")
+    app = create_app(
+        config(tmp_path),
+        transport=httpx.MockTransport(fake),
+        hub_transport=httpx.MockTransport(FakeHub(FILES)),
+        plugins=Plugins(engine=FakeEngine(), prefix=LastSpecial()),
+    )
+    folder = tmp_path / ".cache" / "slots" / "tiny"
+    with TestClient(app) as client:
+        add_tiny(client)
+
+        def chat(system: str, *turns: dict) -> list[str]:
+            fake.calls.clear()
+            messages = [{"role": "system", "content": system}, *turns]
+            client.post("/v1/chat/completions", json={"messages": messages})
+            client.post("/admin/unload")
+            return [a for _, a in fake.calls]
+
+        ask = {"role": "user", "content": "q"}
+        assert chat("short rules", ask) == ["erase", "prefill", "save", "save"]  # no minimum
+        assert chat("short rules", {"role": "user", "content": "other"}) == ["restore", "save"]
+        assert fake.restored == [LEAD_FILE]
+        assert chat("new rules", ask) == ["erase", "prefill", "save", "save"]
+        assert "new rules" in fake.prefills[-1]
+        assert {p.name for p in folder.glob("lead.bin*")} == {"lead.bin", "lead.bin.prefix"}
+        resumed = [{"role": "user", "content": "x"}, {"role": "assistant", "content": "y"}, ask]
+        assert chat("short rules", *resumed) == ["erase", "save"]
+        assert len(fake.prefills) == 2
 
 
 def test_cutoff_set_per_model_survives_a_restart(env) -> None:
