@@ -1,4 +1,17 @@
 # _TODO
 
 26.12.14 · impact: med · effort: 1h
-- 🖼️ Test Desktop file artifacts without mcp__cowork: does an .html preview render, does localStorage survive; fix `<artifacts>` rules
+- 🖼️ Test Desktop file artifacts without mcp__cowork: does an .html preview render, does
+  localStorage survive; fix `<artifacts>` rules
+
+26.12.21 · impact: med · effort: 4h
+- ✂️ Prefix snapshot at an exact template boundary (`/apply-template` twice, coderote's
+  PrefixCache), built on the first conversation
+
+26.12.21 · impact: med · effort: 4h
+- 📈 Per-slot live state in `/admin/status` (queued, restoring, prefill %, decode t/s) from
+  llama-server's `/slots`
+
+26.12.21 · impact: low · effort: 1h
+- 🧮 Memory-fit warning on model add: weights + GGUF-header KV per token x context, against the Metal
+  working set
