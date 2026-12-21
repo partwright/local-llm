@@ -34,7 +34,7 @@ cp -P "$unpacked"/lib*.dylib "$res/app/llama/"
 
 # uv's standalone CPython is relocatable; the GUI and test parts of the stdlib go
 uv python install --quiet "$PYTHON"
-base=$(dirname "$(dirname "$(realpath "$(uv python find --no-project --managed-python "$PYTHON")")")")
+base=$(dirname "$(dirname "$(realpath "$(UV_PYTHON_PREFERENCE=only-managed uv python find --no-project --system "$PYTHON")")")")
 cp -R "$base" "$res/python"
 stdlib=$(echo "$res"/python/lib/python3.*)
 rm -rf "$stdlib"/{test,idlelib,tkinter,turtledemo,ensurepip} "$stdlib"/lib-dynload/_tkinter* \
