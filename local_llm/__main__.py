@@ -1,4 +1,5 @@
-"""python -m local_llm [--state DIR]: the proxy, as launchd runs it from LocalLLM.app."""
+"""python -m local_llm [--state DIR] [--platform NAME]: the proxy, as launchd runs it from
+LocalLLM.app."""
 
 import argparse
 import logging
@@ -7,7 +8,7 @@ from pathlib import Path
 import uvicorn
 
 from .app import create_app
-from .config import Config, default_state
+from .config import Config, PlatformError, default_platform, default_state
 
 ROOT = Path(__file__).resolve().parent.parent  # the checkout, or Contents/Resources/app
 BUNDLED_SERVER = ROOT / "llama" / "llama-server"  # dist.sh puts the pinned build here
@@ -16,11 +17,17 @@ BUNDLED_SERVER = ROOT / "llama" / "llama-server"  # dist.sh puts the pinned buil
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--state", type=Path, default=default_state())
+    p.add_argument("--platform", help="overlay in platforms/: mac, android; default by host")
     args = p.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per upstream call otherwise
     server = str(BUNDLED_SERVER) if BUNDLED_SERVER.exists() else "llama-server"
-    cfg = Config.load(ROOT / "config.toml", args.state, server)
+    try:
+        cfg = Config.load(
+            ROOT / "config.toml", args.state, server, args.platform or default_platform()
+        )
+    except PlatformError as e:
+        p.error(str(e))
     uvicorn.run(
         create_app(cfg),
         host=cfg.host,

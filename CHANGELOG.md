@@ -15,7 +15,11 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
   exact template boundary, saved on the first conversation.
 - `GET /admin/status` shows each slot live (restoring, prefilling with percent and rate, decoding
   with rate, saving) and the queue for a slot.
-- Adding a model warns when weights, KV cache and a margin pass the Metal working set.
+- Adding a model warns when weights, KV cache and a margin pass the host's memory budget: Metal's
+  working set on the Mac, 40 % of `MemTotal` on Android, or a fixed size; an unreadable budget
+  stops the start.
+- Seams switch implementation by a config `use` table or an instance from code; a platform
+  overlay (`--platform mac|android`) sits between `config.toml` and the state's override.
 - Models, storage and speed through the admin API: pinned Hugging Face revisions, sha256-checked
   downloads, per-group token and time sums.
 - Images: each Qwen4 entry loads its vision projector (`--mmproj`), and each model reports its

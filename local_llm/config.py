@@ -4,12 +4,41 @@ from __future__ import annotations
 
 import datetime
 import os
+import sys
 import tomllib
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-OVERRIDE = "config.toml"  # in the state directory; its keys win over the defaults
+from .plugins import Kind
+
+OVERRIDE = "config.toml"  # in the state directory; its keys win over the platform's and defaults
+PLATFORMS = "platforms"  # beside the bundled config.toml: one overlay per host kind
+SEAMS = {kind.value for kind in Kind}
+
+
+class PlatformError(ValueError):
+    """No overlay for the named host, or no host named where none can be told."""
+
+
+def default_platform() -> str:
+    """The overlay for this host: Android CPython says so; a Linux sysroot on the phone only
+    through the variable Android's init sets for every process."""
+    if sys.platform == "darwin":
+        return "mac"
+    if sys.platform == "android" or (sys.platform == "linux" and "ANDROID_ROOT" in os.environ):
+        return "android"
+    raise PlatformError(f"no platform known for sys.platform {sys.platform!r}: pass --platform")
+
+
+def merge(raw: dict[str, Any], layer: dict[str, Any]) -> None:
+    """A later layer's tables over `raw`, key by key; a seam table that names `use` picks
+    another implementation, so it replaces the earlier table whole instead of mixing options."""
+    for table, values in layer.items():
+        if table in SEAMS and "use" in values:
+            raw[table] = dict(values)
+        else:
+            raw.setdefault(table, {}).update(values)
 
 
 def default_state() -> Path:
@@ -65,7 +94,7 @@ class Config:
     prefix_min_chars: int
     drift_max_distance: float
     fit_margin_gb: float
-    working_set_gb: float  # 0: ask Metal
+    seams: dict[str, dict[str, Any]] = field(default_factory=dict)  # [<kind>] tables as merged
     models: dict[str, dict[str, Any]] = field(default_factory=dict)  # [models.<name>] as written
 
     @property
@@ -91,12 +120,18 @@ class Config:
         return [name for name in self.models if self.server(name).keep_loaded]
 
     @staticmethod
-    def load(defaults: Path, state: Path, llama_server: str) -> Config:
+    def load(defaults: Path, state: Path, llama_server: str, platform: str) -> Config:
+        """config.toml, then platforms/<platform>.toml, then the state's config.toml."""
         raw = tomllib.loads(defaults.read_text())
+        overlays = defaults.parent / PLATFORMS
+        overlay = overlays / f"{platform}.toml"
+        if not overlay.exists():
+            known = sorted(p.stem for p in overlays.glob("*.toml"))
+            raise PlatformError(f"no platform {platform!r}; known: {', '.join(known)}")
+        merge(raw, tomllib.loads(overlay.read_text()))
         override = state / OVERRIDE
         if override.exists():
-            for table, values in tomllib.loads(override.read_text()).items():
-                raw.setdefault(table, {}).update(values)
+            merge(raw, tomllib.loads(override.read_text()))
         proxy, server, claude = raw["proxy"], raw["server"], raw["claude"]
         return Config(
             state=state,
@@ -113,6 +148,6 @@ class Config:
             prefix_min_chars=server["prefix_min_chars"],
             drift_max_distance=claude["drift_max_distance"],
             fit_margin_gb=raw["fit"]["margin_gb"],
-            working_set_gb=raw["fit"]["working_set_gb"],
+            seams={kind: raw[kind] for kind in SEAMS if kind in raw},
             models=raw.get("models", {}),
         )

@@ -25,12 +25,12 @@ lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchSe
 export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 domain=gui/$(id -u)
 
-# the proxy's own reading of the bundled config.toml under the state's override
+# the proxy's own reading of the bundled config.toml under the Mac overlay and the state's override
 port=$(PYTHONPATH="$here/app" "$here/python/bin/python3" -B -c '
 import sys
 from pathlib import Path
 from local_llm.config import Config
-print(Config.load(Path(sys.argv[1]), Path(sys.argv[2]), "").port)' "$here/app/config.toml" "$state")
+print(Config.load(Path(sys.argv[1]), Path(sys.argv[2]), "", "mac").port)' "$here/app/config.toml" "$state")
 
 unload() {
   for label in "$proxy_label" "$ts_label"; do

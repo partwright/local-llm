@@ -11,6 +11,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from local_llm.app import create_app
+from local_llm.budget import Fixed
+from local_llm.plugins import Plugins
 from local_llm.prompt import BILLING, NOTE_MARK
 from local_llm.registry import Cutoff, Registry
 from tests.fakes import SLEEPER, FakeHub, FakeLlama, config
@@ -101,9 +103,10 @@ def test_adding_a_model_estimates_its_memory_and_warns(tmp_path: Path) -> None:
     from tests.test_fit import QWEN4, gguf
 
     files = {"big.gguf": gguf(QWEN4) + b"w" * 64}
-    cfg = replace(config(tmp_path), working_set_gb=1, ctx_per_slot=131072)
+    cfg = replace(config(tmp_path), ctx_per_slot=131072)
     app = create_app(
         cfg,
+        plugins=Plugins(budget=Fixed(gb=1)),
         transport=httpx.MockTransport(FakeLlama()),
         hub_transport=httpx.MockTransport(FakeHub(files)),
         command=lambda entry, port: SLEEPER,
@@ -114,8 +117,8 @@ def test_adding_a_model_estimates_its_memory_and_warns(tmp_path: Path) -> None:
         )
         assert r.status_code == 202
         fit = r.json()["fit"]
-        assert fit["kv_gb"] == 2.66 and fit["working_set_gb"] == 1.0
-        assert "Metal working set" in fit["warning"]
+        assert fit["kv_gb"] == 2.66 and fit["budget_gb"] == 1.0
+        assert "1.0 GiB memory budget" in fit["warning"]
         assert client.get("/admin/models/big").json()["fit"] is None  # on addition only
 
 

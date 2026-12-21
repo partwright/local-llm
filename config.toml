@@ -42,11 +42,18 @@ unload_windows = []
 [fit]
 # Adding a model warns, in the reply and the log, when its weight files plus the KV cache at the
 # slots, context and KV type above, plus this margin (compute buffers, recurrent state, the OS)
-# exceed the GPU's working set; it never refuses.
+# exceed the [budget] below; it never refuses.
 margin_gb = 3  # GiB
-# The working set to compare with, in GiB; 0 asks Metal (recommendedMaxWorkingSetSize: 51.8 GiB of
-# the serving Mac's 64, read 2026-12-21).
-working_set_gb = 0
+
+# The memory weights plus KV may take on this host. Each platform overlay (platforms/<name>.toml)
+# picks one; a host where it cannot be read refuses to start rather than never warn. Choices:
+#   use = "metal": Metal's recommendedMaxWorkingSetSize (51.8 GiB of the serving Mac's 64, read
+#     2026-12-21).
+#   use = "meminfo", share = 0.4: that share of MemTotal in /proc/meminfo; option path, the file.
+#   use = "fixed", gb = 40: a number in GiB, for a host neither reads right.
+#   use = "pkg.mod:Attr": your own class with a bytes() method; the other keys are its options.
+# A table that names `use` replaces the earlier one whole; without it, its keys change options.
+[budget]
 
 [claude]
 # The /claude route rewrites Claude's system prompt by rules per client version

@@ -1,0 +1,5 @@
+# The Mac overlay, between config.toml and the state's config.toml: what differs on purpose.
+
+[budget]
+# Metal's working set: the GPU holds weights and KV, and macOS caps what it keeps resident.
+use = "metal"

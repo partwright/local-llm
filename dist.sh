@@ -49,6 +49,7 @@ lab=$(git -C .. rev-parse --show-toplevel)
 PYTHONPATH="$res/app" "$res/python/bin/python3" tools/render_context.py \
   "$lab/tools/user-context" "$res/app/local_llm/prompt_rules"
 cp config.toml "$res/app/"
+cp -R platforms "$res/app/"
 cp install.sh "$res/"
 cp assets/LocalLLM.icns "$res/"  # drawn by tools/icon.py
 # compiled here: the proxy must not write into its own bundle at runtime

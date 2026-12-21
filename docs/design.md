@@ -55,3 +55,22 @@
   nothing at runtime shows it. Qwen publishes none for Qwen4 (checked 2026-12-14): estimates ran
   from 2025-08 (one community probe, unread) to 2026-11 (OpenRouter's unsourced gaps for earlier
   Qwens), and the owner set January 2026 in `knowledge_cutoff` and the entry.
+
+## Seams and platforms
+
+- **One codebase for the Mac and the phone; what differs is chosen, not drifted.** coderote's
+  Kotlin server and this one grew two fit checks, two prefix caches and two progress sources for
+  one job. Each place the hosts must differ is a seam (`plugins.py`): a `[<seam>]` table names a
+  built-in or a `pkg.mod:Attr` with `use`, its other keys are the constructor's options and an
+  unknown one stops the start; an instance passed to `create_app(plugins=...)` wins, for a custom
+  implementation without a config entry. Built-ins import on first use, so the Mac never imports a
+  phone-only dependency.
+- **A platform is a config overlay, not a class**: `platforms/<name>.toml` between `config.toml`
+  and the state's, chosen by `--platform` or `sys.platform` (a Linux sysroot on the phone counts as
+  Android only when `ANDROID_ROOT` is set; otherwise the flag is required). Launchd, `tailscale
+  serve` and the APK stay packaging. A later table that names `use` replaces the earlier one whole,
+  so options of two implementations never mix; one without `use` tunes options.
+- **The budget is a seam because Metal is Mac-only**: the phone got no working set, and 2 slots x
+  128k of a 0.6B model came to 18.47 GiB on a 14.7 GiB phone with no warning (fit's own estimate on
+  the S26 Ultra, 2026-12-21). Now `metal` on the Mac, `meminfo` at 40 % of `MemTotal` on Android
+  (coderote's measured share), `fixed` anywhere; a budget that cannot be read stops the start.

@@ -55,12 +55,12 @@ llama-server; any other path is forwarded to llama-server as is.
 - **Adding a model estimates its memory** from the model file's GGUF header, read from the hub
   before the download (Qwen4's is 10.9 MB with its vocabulary): KV per token is attention layers
   (recurrent and next-token layers left out) x KV heads x (key + value length) x the KV type's
-  bytes, times slots and context, plus every weight file and `[fit] margin_gb`, against Metal's
-  `recommendedMaxWorkingSetSize` or `[fit] working_set_gb`. Past it, the reply's `fit.warning` and
-  the log say so; the model is added anyway. Qwen4's header gives 20 KiB a token in f16, as
-  [design.md](design.md) has it; `qwen4-q4` comes to 40.2 GiB of 51.8, while `qwen4-q8` warns
-  at 64.5 although it runs, since its engram stays on the CPU and the estimate counts it as GPU
-  memory.
+  bytes, times slots and context, plus every weight file and `[fit] margin_gb`, against the host's
+  `[budget]` ([seams](design.md#seams-and-platforms)): Metal's `recommendedMaxWorkingSetSize` on the
+  Mac. Past it, the reply's `fit.warning` and the log say so; the model is added anyway. Qwen4's
+  header gives 20 KiB a token in f16, as [design.md](design.md) has it; `qwen4-q4` comes to 40.2 GiB
+  of 51.8, while `qwen4-q8` warns at 64.5 although it runs, since its engram stays on the CPU and
+  the estimate counts it as GPU memory.
 - **Models** live in `models.json`, which only the proxy writes (atomically; a hand edit while it
   runs is lost). Adding one pins the revision to its commit and downloads in the background,
   resuming after a restart; a file counts once its sha256 matches the hub's, since a download of the

@@ -17,14 +17,17 @@ from pydantic import BaseModel, Field
 
 from .auth import TokenGuard, load_or_create_token
 from .backends import Backend, Backends
+from .budget import GIB
 from .config import Config
 from .conversation import flatten_tool_references
 from .downloads import Downloads, Progress
-from .fit import GIB, Fit, estimate, metal_working_set
+from .fit import Fit, estimate
 from .gguf import GgufError, metadata, truncated
 from .hub import Hub, HubError
 from .launch import argv
 from .live import QueueView, SlotView
+from .plugins import Kind, Plugins
+from .plugins import build as build_seam
 from .prompt import PromptRules, RulesStats, append_note, first_turn, strip_notes
 from .registry import Capability, Cutoff, ModelEntry, Registry, RegistryError
 from .speed import Group, SpeedStats
@@ -197,9 +200,13 @@ def create_app(
     hub_transport: httpx.AsyncBaseTransport | None = None,
     command: Callable[[ModelEntry, int], list[str]] | None = None,
     reap_every_s: float = 30.0,
+    plugins: Plugins | None = None,
 ) -> FastAPI:
     """The transports and `command` (argv for a model) stand in for llama-server and Hugging
-    Face in tests."""
+    Face in tests; `plugins` replace the seams config names. Raises when a seam cannot load."""
+    plugins = plugins or Plugins()
+    budget = (plugins.budget or build_seam(Kind.BUDGET, cfg.seams.get(Kind.BUDGET))).bytes()
+    log.info("memory budget %.1f GiB", budget / GIB)
     registry = Registry(cfg.state / "models.json")
     storage = Storage(cfg.state)
     hub = Hub(hub_transport)
@@ -270,7 +277,6 @@ def create_app(
                     log.warning("model %s: no memory estimate, header unread: %s", entry.name, e)
                     return None
                 n *= 2
-        working_set = int(cfg.working_set_gb * GIB) if cfg.working_set_gb else metal_working_set()
         server = cfg.server(entry.name)
         try:
             result = estimate(
@@ -280,7 +286,7 @@ def create_app(
                 server.slots,
                 server.ctx_per_slot,
                 cfg.fit_margin_gb,
-                working_set,
+                budget,
                 entry.args,
             )
         except (KeyError, TypeError, ValueError) as e:

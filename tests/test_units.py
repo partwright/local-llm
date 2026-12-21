@@ -195,6 +195,6 @@ def test_store_evicts_oldest_past_cap(tmp_path: Path) -> None:
 def test_state_config_overrides_defaults_key_by_key(tmp_path: Path) -> None:
     root = Path(__file__).resolve().parent.parent
     (tmp_path / "config.toml").write_text("[server]\nslots = 3\n")
-    cfg = Config.load(root / "config.toml", tmp_path, "llama-server")
+    cfg = Config.load(root / "config.toml", tmp_path, "llama-server", "mac")
     assert cfg.slots == 3 and cfg.ctx_per_slot == 131072 and cfg.port == 11434
     assert cfg.state == tmp_path

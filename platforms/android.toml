@@ -1,0 +1,7 @@
+# The Android overlay, between config.toml and the state's config.toml: what differs on purpose.
+
+[budget]
+# A share of the phone's RAM: models run on the CPU beside the OS, the app and other apps.
+use = "meminfo"
+# coderote's measured choice: 40 % of total RAM (MemoryInfo.totalMem there, MemTotal here).
+share = 0.4

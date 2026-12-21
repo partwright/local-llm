@@ -15,10 +15,12 @@ One responsibility a module in `local_llm/`; `app.py` only wires them into route
 | `prefix.py`                             | a request's lead as llama-server renders it, its chain, its exact rendered prefix |
 | `prompt.py`                             | Claude's system prompt by rules per client version, drift and its report          |
 | `registry.py`, `hub.py`, `downloads.py` | the model list, Hugging Face, background downloads                                |
-| `gguf.py`, `fit.py`                     | a GGUF header; whether a model fits the GPU's working set                         |
+| `gguf.py`, `fit.py`                     | a GGUF header; whether a model fits the host's memory budget                      |
+| `plugins.py`                            | seams: a config `use` table or a code instance picks each one's implementation    |
+| `budget.py`                             | the `budget` seam: Metal's working set, a share of `MemTotal`, or a fixed size    |
 | `storage.py`                            | disk use and removal                                                              |
 | `meter.py`, `speed.py`                  | timings of one reply; the log and its summaries                                   |
-| `auth.py`, `config.py`                  | the token rule; `config.toml`                                                     |
+| `auth.py`, `config.py`                  | the token rule; `config.toml` under its platform overlay and the state's override |
 
 - Async throughout (FastAPI on uvicorn, httpx): FastAPI because the route table also yields the
   OpenAPI schema and the public index, and the MCP SDK mounts into the same Starlette app.

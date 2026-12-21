@@ -27,8 +27,18 @@ def config(root: Path, idle_s: float = 900) -> Config:
         prefix_min_chars=2048,
         drift_max_distance=0.1,
         fit_margin_gb=3,
-        working_set_gb=0,
+        seams={"budget": {"use": "fixed", "gb": 52}},
     )
+
+
+class FakeBudget:
+    """A budget from outside the package, as a dotted path names it."""
+
+    def __init__(self, bytes_: int = 7) -> None:
+        self.value = bytes_
+
+    def bytes(self) -> int:
+        return self.value
 
 
 def _text(content: object) -> str:

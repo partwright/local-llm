@@ -64,10 +64,10 @@ def test_kv_per_token_counts_only_attention_layers() -> None:
     assert kv_bytes_per_token(meta, "q8_0") == 20480 * 34 / 64
 
 
-def test_estimate_warns_past_the_working_set_and_names_cpu_flags() -> None:
+def test_estimate_warns_past_the_budget_and_names_cpu_flags() -> None:
     meta = metadata(io.BytesIO(gguf(QWEN4)))
     fits = estimate(meta, 37 * GIB, "q8_0", 2, 131072, 3, 52 * GIB, [])
     assert fits.warning is None and fits.kv_gb == 2.66
     over = estimate(meta, 63 * GIB, "q8_0", 2, 131072, 3, 52 * GIB, ["--override-tensor", "x=CPU"])
     assert over.warning is not None and "68.7 GiB" in over.warning and "CPU" in over.warning
-    assert estimate(meta, 63 * GIB, "q8_0", 2, 131072, 3, None, []).warning is None
+    assert over.budget_gb == 52

@@ -1,17 +1,14 @@
-"""Whether a model is likely to fit the GPU before it downloads: weight files, the KV cache its
-GGUF header implies at the configured slots, context and cache type, and a margin, against
-Metal's recommended working set. A warning, never a refusal: the estimate is coarse."""
+"""Whether a model is likely to fit before it downloads: weight files, the KV cache its GGUF
+header implies at the configured slots, context and cache type, and a margin, against the host's
+memory budget (the `budget` seam). A warning, never a refusal: the estimate is coarse."""
 
 from __future__ import annotations
 
-import ctypes
-import ctypes.util
-import logging
 from dataclasses import dataclass
 from typing import Any
 
-log = logging.getLogger(__name__)
-GIB = 2**30
+from .budget import GIB
+
 # bytes per element of llama.cpp's KV cache types: block bytes / block elements
 KV_TYPE_BYTES = {
     "f32": 4.0,
@@ -62,32 +59,13 @@ def kv_bytes_per_token(meta: dict[str, Any], kv_type: str) -> float:
     return _per_layer(kv_heads, layers) * (key + value) * KV_TYPE_BYTES[kv_type]
 
 
-def metal_working_set() -> int | None:
-    """MTLDevice.recommendedMaxWorkingSetSize of the default GPU; None off macOS."""
-    try:
-        metal = ctypes.CDLL("/System/Library/Frameworks/Metal.framework/Metal")
-        objc = ctypes.CDLL(ctypes.util.find_library("objc"))
-        metal.MTLCreateSystemDefaultDevice.restype = ctypes.c_void_p
-        device = metal.MTLCreateSystemDefaultDevice()
-        objc.sel_registerName.restype = ctypes.c_void_p
-        objc.sel_registerName.argtypes = [ctypes.c_char_p]
-        send = ctypes.CFUNCTYPE(ctypes.c_uint64, ctypes.c_void_p, ctypes.c_void_p)(
-            ("objc_msgSend", objc)
-        )
-        size = send(device, objc.sel_registerName(b"recommendedMaxWorkingSetSize"))
-        return int(size) if device and size else None
-    except (OSError, AttributeError) as e:
-        log.warning("no Metal working set: %s", e)
-        return None
-
-
 @dataclass(frozen=True)
 class Fit:
     weights_gb: float  # every file the entry loads, projector and shard included
     kv_gb: float  # slots x context x KV per token
     margin_gb: float
     total_gb: float
-    working_set_gb: float | None  # None when neither Metal nor config gives one
+    budget_gb: float  # the host's, from the budget seam
     warning: str | None
 
 
@@ -98,26 +76,26 @@ def estimate(
     slots: int,
     ctx_per_slot: int,
     margin_gb: float,
-    working_set: int | None,
+    budget: int,
     args: list[str],
 ) -> Fit:
     kv = kv_bytes_per_token(meta, kv_type) * slots * ctx_per_slot
     total = weight_bytes + kv + margin_gb * GIB
     warning = None
-    if working_set is not None and total > working_set:
+    if total > budget:
         warning = (
             f"needs about {total / GIB:.1f} GiB (weights {weight_bytes / GIB:.1f}, KV "
             f"{kv / GIB:.1f} for {slots} x {ctx_per_slot} at {kv_type}, margin {margin_gb:g}) "
-            f"against a {working_set / GIB:.1f} GiB Metal working set; fewer slots, a shorter "
-            "context or a smaller KV type would help"
+            f"against a {budget / GIB:.1f} GiB memory budget; fewer slots, a shorter context "
+            "or a smaller KV type would help"
         )
         if any(a.split("=")[0] in CPU_FLAGS for a in args):
-            warning += "; weights its flags keep on the CPU are counted as GPU memory here"
+            warning += "; weights its flags keep on the CPU are counted against the budget here"
     return Fit(
         weights_gb=round(weight_bytes / GIB, 2),
         kv_gb=round(kv / GIB, 2),
         margin_gb=margin_gb,
         total_gb=round(total / GIB, 2),
-        working_set_gb=round(working_set / GIB, 2) if working_set else None,
+        budget_gb=round(budget / GIB, 2),
         warning=warning,
     )
