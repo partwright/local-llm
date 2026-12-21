@@ -14,6 +14,7 @@ One responsibility a module in `local_llm/`; `app.py` only wires them into route
 | `prefix.py` | a request's lead as llama-server renders it, its chain, its exact rendered prefix |
 | `prompt.py` | Claude's system prompt by rules per client version, drift and its report |
 | `registry.py`, `hub.py`, `downloads.py` | the model list, Hugging Face, background downloads |
+| `gguf.py`, `fit.py` | a GGUF header; whether a model fits the GPU's working set |
 | `storage.py` | disk use and removal |
 | `meter.py`, `speed.py` | timings of one reply; the log and its summaries |
 | `auth.py`, `config.py` | the token rule; `config.toml` |

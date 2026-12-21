@@ -64,6 +64,14 @@ class Hub:
             out.append(folders[folder][path])
         return out
 
+    async def head(self, repo: str, commit: str, path: str, n: int) -> bytes:
+        """The first n bytes of a file, such as a GGUF header."""
+        url = f"/{repo}/resolve/{commit}/{path}"
+        resp = await self._http.get(url, headers={"Range": f"bytes=0-{n - 1}"})
+        if resp.status_code not in (httpx.codes.OK, httpx.codes.PARTIAL_CONTENT):
+            raise HubError(f"{path}: {resp.status_code}")
+        return resp.content[:n]
+
     async def fetch(
         self, repo: str, commit: str, file: RemoteFile, dest: Path, progress: Callable[[int], None]
     ) -> None:

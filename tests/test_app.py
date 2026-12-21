@@ -93,6 +93,30 @@ def test_add_download_storage_and_delete(env) -> None:
     assert client.delete("/admin/models/tiny").status_code == 404
 
 
+def test_adding_a_model_estimates_its_memory_and_warns(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    from tests.test_fit import QWEN4, gguf
+
+    files = {"big.gguf": gguf(QWEN4) + b"w" * 64}
+    cfg = replace(config(tmp_path), working_set_gb=1, ctx_per_slot=131072)
+    app = create_app(
+        cfg,
+        transport=httpx.MockTransport(FakeLlama()),
+        hub_transport=httpx.MockTransport(FakeHub(files)),
+        command=lambda entry: SLEEPER,
+    )
+    with TestClient(app) as client:
+        r = client.post(
+            "/admin/models", json={"name": "big", "repo": "org/Repo-GGUF", "model": "big.gguf"}
+        )
+        assert r.status_code == 202
+        fit = r.json()["fit"]
+        assert fit["kv_gb"] == 2.66 and fit["working_set_gb"] == 1.0
+        assert "Metal working set" in fit["warning"]
+        assert client.get("/admin/models/big").json()["fit"] is None  # on addition only
+
+
 def test_unknown_file_is_refused(env) -> None:
     client, _, _, _ = env
     r = client.post(

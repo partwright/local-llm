@@ -23,6 +23,15 @@ slot_cache_gb = 40
 # saves its lead when the lead is at least this long.
 prefix_min_chars = 8192
 
+[fit]
+# Adding a model warns, in the reply and the log, when its weight files plus the KV cache at the
+# slots, context and KV type above, plus this margin (compute buffers, recurrent state, the OS)
+# exceed the GPU's working set; it never refuses.
+margin_gb = 3  # GiB
+# The working set to compare with, in GiB; 0 asks Metal (recommendedMaxWorkingSetSize: 51.8 GiB of
+# the serving Mac's 64, read 2026-12-21).
+working_set_gb = 0
+
 [claude]
 # The /claude route rewrites Claude's system prompt by rules per client version
 # (local_llm/prompt_rules/). A replaced section whose words differ from the recorded one by more

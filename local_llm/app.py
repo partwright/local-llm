@@ -4,6 +4,7 @@ route table that serves requests, so it cannot drift from them."""
 from __future__ import annotations
 
 import asyncio
+import io
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -18,6 +19,8 @@ from .auth import TokenGuard, load_or_create_token
 from .config import Config
 from .conversation import flatten_tool_references
 from .downloads import Downloads, Progress
+from .fit import GIB, Fit, estimate, metal_working_set
+from .gguf import GgufError, metadata, truncated
 from .hub import Hub, HubError
 from .launch import argv, server_params
 from .live import Live, QueueView, SlotView
@@ -53,6 +56,7 @@ PROJECTOR_HELP = (
     "The image encoder GGUF in the same repo, such as mmproj-F16.gguf, loaded with --mmproj; "
     "without it llama-server refuses image input"
 )
+HEADER_BYTES, HEADER_MAX = 16 << 20, 128 << 20  # Qwen4's header with its vocabulary: 10.9 MB
 MONTH = r"^\d{4}-(0[1-9]|1[0-2])$"
 CUTOFF_HELP = (
     "Where the dates come from: the maker's statement, or how they were estimated when it "
@@ -129,6 +133,7 @@ class ModelView(BaseModel):
     cutoff: Cutoff | None
     loaded: bool
     download: Progress
+    fit: Fit | None = Field(None, description="Memory estimate, on a model's addition only")
 
 
 class LiveStatus(BaseModel):
@@ -265,6 +270,41 @@ def create_app(
 
         return StreamingResponse(body(), status_code=reply.status, headers=reply.headers)
 
+    async def fit(entry: ModelEntry) -> Fit | None:
+        """The memory estimate from the model file's header, read from the hub before download."""
+        n, meta = HEADER_BYTES, None
+        while meta is None:
+            try:
+                head = await hub.head(entry.repo, entry.revision, entry.model, n)
+            except HubError as e:
+                log.warning("model %s: no memory estimate: %s", entry.name, e)
+                return None
+            try:
+                meta = metadata(io.BytesIO(head))
+            except GgufError as e:
+                if not truncated(e) or len(head) < n or n >= HEADER_MAX:
+                    log.warning("model %s: no memory estimate, header unread: %s", entry.name, e)
+                    return None
+                n *= 2
+        working_set = int(cfg.working_set_gb * GIB) if cfg.working_set_gb else metal_working_set()
+        try:
+            result = estimate(
+                meta,
+                sum(f.bytes for f in entry.files),
+                cfg.kv_type,
+                cfg.slots,
+                cfg.ctx_per_slot,
+                cfg.fit_margin_gb,
+                working_set,
+                entry.args,
+            )
+        except (KeyError, TypeError, ValueError) as e:
+            log.warning("model %s: no memory estimate, header lacks %s", entry.name, e)
+            return None
+        if result.warning:
+            log.warning("model %s %s (see [fit] in config.toml)", entry.name, result.warning)
+        return result
+
     def view(entry: ModelEntry) -> ModelView:
         return ModelView(
             name=entry.name,
@@ -278,6 +318,7 @@ def create_app(
             cutoff=entry.cutoff,
             loaded=supervisor.loaded() and supervisor.model == entry.name,
             download=downloads.progress(entry),
+            fit=None,
         )
 
     public = APIRouter(tags=[PUBLIC])
@@ -328,7 +369,7 @@ def create_app(
         except HubError as e:
             raise HTTPException(status_code=422, detail=str(e)) from e
         downloads.start(entry)
-        return view(entry)
+        return view(entry).model_copy(update={"fit": await fit(entry)})
 
     @admin.get("/models/{name}", summary="One model, with its download progress")
     async def get_model(name: str) -> ModelView:

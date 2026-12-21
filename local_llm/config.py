@@ -31,6 +31,8 @@ class Config:
     slot_cache_gb: float
     prefix_min_chars: int
     drift_max_distance: float
+    fit_margin_gb: float
+    working_set_gb: float  # 0: ask Metal
 
     @property
     def upstream(self) -> str:
@@ -58,4 +60,6 @@ class Config:
             slot_cache_gb=server["slot_cache_gb"],
             prefix_min_chars=server["prefix_min_chars"],
             drift_max_distance=claude["drift_max_distance"],
+            fit_margin_gb=raw["fit"]["margin_gb"],
+            working_set_gb=raw["fit"]["working_set_gb"],
         )

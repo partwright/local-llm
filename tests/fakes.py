@@ -26,6 +26,8 @@ def config(root: Path, idle_s: float = 900) -> Config:
         slot_cache_gb=1,
         prefix_min_chars=2048,
         drift_max_distance=0.1,
+        fit_margin_gb=3,
+        working_set_gb=0,
     )
 
 
