@@ -1,12 +1,15 @@
 # local-llm
 
-## Current state — 2026-12-14
+## Current state — 2026-12-21
 
 Qwen4-35B-A3B under llama-server on the second MacBook, behind a slot proxy, serving agent clients
 on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
 
 - One endpoint for OpenAI Chat, Responses and Anthropic Messages; the model loads on the first
   request and unloads after 15 idle minutes.
+- The OpenAI-shaped paths answer a `model` the registry does not know with a 404 carrying the
+  known names, before any weights load; Anthropic clients keep their own names. `GET /v1/models`
+  lists the registry in the OpenAI shape and never loads llama-server.
 - Two slots shared by many clients: a conversation's slot state is saved to SSD and restored, so a
   returning agent skips the prefill; a new one starts from a saved lead or shared prefix cut at an
   exact template boundary, saved on the first conversation.

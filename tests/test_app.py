@@ -64,6 +64,7 @@ def test_index_is_public_and_lists_every_route(env) -> None:
         ("GET", "/admin/storage"),
         ("DELETE", "/admin/cache"),
         ("GET", "/admin/speed"),
+        ("GET", "/v1/models"),
         ("POST", "/v1/messages"),
         ("POST", "/claude/v1/messages"),
     ]:
@@ -254,7 +255,53 @@ def test_loaded_model_cannot_be_deleted_and_cache_clears(env) -> None:
 def test_other_paths_pass_through(env) -> None:
     client, _, _, _ = env
     add_tiny(client)
-    assert client.get("/v1/models").json() == {"path": "/v1/models"}
+    assert client.get("/v1/embeddings").json() == {"path": "/v1/embeddings"}
+
+
+def test_models_endpoint_lists_the_registry_without_loading(env) -> None:
+    client, _, _, _ = env
+    add_tiny(client)
+    r = client.get("/v1/models")
+    assert r.status_code == 200
+    assert r.json() == {
+        "object": "list",
+        "data": [{"id": "tiny", "object": "model", "owned_by": "local-llm"}],
+    }
+    assert client.get("/admin/status").json()["loaded"] is False  # a listing loads nothing
+    assert client.get("/v1/models", headers=REMOTE).status_code == 401
+
+
+def test_unknown_model_gets_404_with_the_known_names(env) -> None:
+    client, fake, _, _ = env
+    add_tiny(client)
+    body = {"model": "nope", "messages": [{"role": "user", "content": "hi"}]}
+    r = client.post("/v1/chat/completions", json=body)
+    assert r.status_code == 404
+    error = r.json()["error"]
+    assert error["code"] == "model_not_found" and error["models"] == ["tiny"]
+    assert "nope" in error["message"] and "tiny" in error["message"]
+    assert fake.generations == []
+    assert client.get("/admin/status").json()["loaded"] is False  # a wrong name loads nothing
+
+
+def test_unknown_model_with_an_empty_registry(env) -> None:
+    client, _, _, _ = env
+    r = client.post("/v1/chat/completions", json={"model": "x", "messages": []})
+    assert r.status_code == 404
+    assert r.json()["error"]["models"] == []
+
+
+def test_anthropic_clients_keep_their_own_model_names(env) -> None:
+    client, fake, _, _ = env
+    add_tiny(client)
+    body = {
+        "model": "claude-sonnet-5-5",
+        "max_tokens": 9,
+        "messages": [{"role": "user", "content": "hi"}],
+    }
+    assert client.post("/v1/messages", json=body).status_code == 200
+    assert client.post("/claude/v1/messages", json=body).status_code == 200
+    assert len(fake.generations) == 2
 
 
 def test_claude_route_sends_tool_references_as_text(env) -> None:

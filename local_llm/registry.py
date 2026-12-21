@@ -90,6 +90,9 @@ class Registry:
         except KeyError:
             raise RegistryError(f"no model {name!r}") from None
 
+    def has(self, name: str) -> bool:
+        return name in self._entries
+
     def all(self) -> list[ModelEntry]:
         return sorted(self._entries.values(), key=lambda e: e.name)
 

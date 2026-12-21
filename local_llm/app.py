@@ -11,8 +11,8 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from .auth import TokenGuard, load_or_create_token
@@ -36,12 +36,13 @@ from .upstream import LlamaClient, Reply
 
 log = logging.getLogger(__name__)
 PUBLIC = "public"  # the tag that exempts a route from the token
+ANTHROPIC_MESSAGES = "/v1/messages"  # Anthropic clients name their own models: never checked
 GENERATION_PATHS = {
     "/v1/chat/completions": "OpenAI chat completion",
     "/v1/responses": "OpenAI Responses (reshaped for llama-server's parser)",
     "/v1/completions": "OpenAI text completion",
     "/completion": "llama.cpp native completion",
-    "/v1/messages": "Anthropic Messages",
+    ANTHROPIC_MESSAGES: "Anthropic Messages",
 }
 CLAUDE = "/claude"  # Claude Code's base URL: its Anthropic extensions reshaped for llama-server
 TOKEN_RULE = (
@@ -149,6 +150,17 @@ class LiveStatus(BaseModel):
 
 class Freed(BaseModel):
     freed_bytes: int
+
+
+class ApiModel(BaseModel):
+    id: str
+    object: str = "model"
+    owned_by: str = "local-llm"
+
+
+class ApiModelList(BaseModel):
+    object: str = "list"
+    data: list[ApiModel]
 
 
 def describe(app: FastAPI) -> Index:
@@ -457,6 +469,12 @@ def create_app(
 
     inference = APIRouter(tags=["inference"], dependencies=[guard])
 
+    @inference.get(
+        "/v1/models", summary="The registry in the OpenAI shape; never loads llama-server"
+    )
+    async def openai_models() -> ApiModelList:
+        return ApiModelList(data=[ApiModel(id=e.name) for e in registry.all()])
+
     async def start(
         request: Request, body: dict[str, Any], path: str, note: str | None = None
     ) -> StreamingResponse:
@@ -472,8 +490,35 @@ def create_app(
 
         return await claimed(run)
 
-    async def generate(request: Request) -> StreamingResponse:
-        return await start(request, await request.json(), request.url.path)
+    async def generate(request: Request) -> Response:
+        """The OpenAI-shaped paths: a model the client names must be one the registry knows, or
+        the 404 carries the known names back before any weights load. Anthropic clients (Claude
+        Code, Desktop) name their own models and llama-server answers with the loaded one
+        whatever it is, so /v1/messages passes its name through unchecked."""
+        body: dict[str, Any] = await request.json()
+        named = body.get("model")
+        if (
+            request.url.path != ANTHROPIC_MESSAGES
+            and isinstance(named, str)
+            and named
+            and not registry.has(named)
+        ):
+            names = [e.name for e in registry.all()]
+            return JSONResponse(
+                status_code=404,
+                content={
+                    "error": {
+                        "message": (
+                            f"Unknown model {named!r}; known models: "
+                            f"{', '.join(names) if names else 'none registered'}"
+                        ),
+                        "type": "invalid_request_error",
+                        "code": "model_not_found",
+                        "models": names,
+                    }
+                },
+            )
+        return await start(request, body, request.url.path)
 
     async def generate_claude(request: Request) -> StreamingResponse:
         body: dict[str, Any] = await request.json()

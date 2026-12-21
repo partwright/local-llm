@@ -42,8 +42,11 @@ type invalidates the slot files: `DELETE /admin/cache`.
 `GET /` lists every endpoint, whether it needs the token, and the token rule, without a token;
 `/openapi.json` and `/docs` describe the same routes, from the same route table. Generation paths
 (OpenAI, Responses, Anthropic Messages) run on a slot restored from SSD; the first request loads the
-default model (seconds when the files are in the page cache, longer cold); any other path is
-forwarded to llama-server as is.
+default model (seconds when the files are in the page cache, longer cold). The OpenAI-shaped paths
+check the `model` a client names against the registry: an unknown one gets a 404 carrying the known
+names, before any weights load. Anthropic clients keep their own names, which llama-server answers
+with the loaded model whatever it is. `GET /v1/models` lists the registry in the OpenAI shape and
+never loads llama-server; any other path is forwarded to llama-server as is.
 
 - **Adding a model estimates its memory** from the model file's GGUF header, read from the hub
   before the download (Qwen4's is 10.9 MB with its vocabulary): KV per token is attention layers
