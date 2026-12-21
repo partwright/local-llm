@@ -8,7 +8,8 @@ mkdir -p "$OUT"
 
 # The build every number in docs/README.md was measured on.
 LLAMA_BUILD=b12977
-PYTHON=3.14
+# The lab gate keeps this file equal to the lab root's pin.
+PYTHON=$(cat .python-version)
 cache=$PWD/.cache/build
 
 command -v uv >/dev/null || { echo "uv not installed"; exit 77; }
