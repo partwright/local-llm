@@ -54,6 +54,7 @@ class Turns:
         self._ids = itertools.count()
         self._peaks: dict[int, int] = {}  # running turn -> most streams seen at once
         self._snapshots: dict[str, asyncio.Task[None]] = {}  # name -> snapshot being made
+        self._saving: set[asyncio.Task[None]] = set()  # turns whose state is being saved
 
     def _started(self) -> int:
         busy = self._slots.busy
@@ -135,12 +136,33 @@ class Turns:
                     meter.feed(chunk)
                     yield chunk
             finally:
-                # shielded: a client hanging up must not leak the slot or skip the save
-                await asyncio.shield(self._finish(slot, key, chain, turn, meter, waited, restored))
-                if match and lead and chain:
-                    self._maybe_snapshot(lead, chain, match)
+                # After the reply, not before its end: the client never waits for the save, the
+                # slot's next turn does, since the slot is released only once it is saved. A task:
+                # a client hanging up must not leak the slot or skip the save.
+                task = asyncio.create_task(
+                    self._after(slot, key, chain, turn, meter, waited, restored, match, lead)
+                )
+                self._saving.add(task)
+                task.add_done_callback(self._saving.discard)
 
         return Reply(upstream.status, upstream.headers, chunks())
+
+    async def _after(
+        self,
+        slot: int,
+        key: str | None,
+        chain: Chain | None,
+        turn: int,
+        meter: Meter,
+        waited: float,
+        restored: object,
+        match: Match | None,
+        lead: Lead | None,
+    ) -> None:
+        async with self._hold():  # the server stays loaded until the state is on disk
+            await self._finish(slot, key, chain, turn, meter, waited, restored)
+        if match and lead and chain:
+            self._maybe_snapshot(lead, chain, match)
 
     def _leads_alone(self, chain: Chain, match: Match) -> bool:
         """Nothing saved shares this request's lead, and the lead is worth a file of its own."""
