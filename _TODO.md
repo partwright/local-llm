@@ -19,3 +19,7 @@
 26.12.21 · impact: med · effort: 4h
 - 🏎️ Draft model for Qwen4-35B-A3B decode: AGofficial/Qwen4-9b-Preview (3.3 GB, pruned, untrained)
   via llama-server --model-draft
+
+26.12.21 · impact: high · effort: 1w
+- 🧠 GPU cache of hot engram rows (72 B each, 16 hashed n-gram lookups a token), CPU on miss: Q8
+  weights on GPU
