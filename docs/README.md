@@ -12,7 +12,7 @@ pods ──► Service ──► chisel pod ══ tunnel ═┘   (slot queues,
                                                 state on SSD,     │    loaded on demand, 26 GB
                                                 a server per      └─► llama-server :11436
                                                 model)                 Qwen3.6, 1 slot x 32k,
-                                                                       kept loaded, 22 GB
+                                                                       kept loaded, 21.7 GB
 ```
 
 ## Run
@@ -30,12 +30,12 @@ optional `projector` and llama-server flags; the Qwen4 entries are in `GET /admi
 the `capabilities` llama-server gives it. The projector is the image encoder llama.cpp keeps out of
 the model GGUF (`mmproj-F16.gguf`, 0.9 GB for Qwen4), loaded with `--mmproj`: without it the model
 reads text only, whatever its card says, and an image gets a 500. `PATCH /admin/models/<name>` with
-`{"projector": "..."}` adds one to a registered model; only the new file downloads; `{"args": [...]}` replaces its llama-server flags from its next
-load; `{"cutoff":
-{"earliest", "latest", "basis"}}` records the training cutoff. `config.toml` sets the default model,
-slots, context, KV type, idle unload (15 min) and the slot cache budget, and each model's own values
-under `[models.<name>]`; a `config.toml` in the state directory overrides it key by key and survives
-a redeploy. Restart the agent after editing it (`launchctl kickstart -k
+`{"projector": "..."}` adds one to a registered model; only the new file downloads; `{"args":
+[...]}` replaces its llama-server flags from its next load; `{"cutoff": {"earliest", "latest",
+"basis"}}` records the training cutoff. `config.toml` sets the default model, slots, context, KV
+type, idle unload (15 min) and the slot cache budget, and each model's own values under
+`[models.<name>]`; a `config.toml` in the state directory overrides it key by key and survives a
+redeploy. Restart the agent after editing it (`launchctl kickstart -k
 gui/$(id -u)/local-llm.proxy`). Logs: `logs/proxy.log` in the state directory (turns with their
 timings, loads, refusals), `server-<model>.log` (llama-server). Changing the KV type invalidates the
 slot files: `DELETE /admin/cache`.
@@ -72,7 +72,9 @@ llama-server; any other path is forwarded to llama-server as is.
   inside its `unload_windows`. A model not kept replaces any other not kept, refused with 409/503
   while that one has requests in flight. Measured 2026-12-21 with Qwen4 (1 slot x 128k) and Qwen3.6
   (2 x 128k) both loaded: 26.2 and 22.0 GB resident, no swap; decode 49.4 and 61.5 tok/s each
-  alone, 30.0 and 34.9 while both generate, since they share the memory bandwidth. `POST /admin/load
+  alone, 30.0 and 34.9 while both generate, since they share the memory bandwidth. Qwen3.6 at 1 slot
+  x 32k: 21.7 GB, the window
+barely costs memory. `POST /admin/load
   {"model"}` loads one now, `POST /admin/unload {"model"}` frees one, or every loaded one without a
   name.
 - **Status** (`GET /admin/status`) lists each loaded or kept model; per model, each slot live:
