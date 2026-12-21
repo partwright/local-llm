@@ -29,12 +29,32 @@ def config(root: Path, idle_s: float = 900) -> Config:
     )
 
 
+def _text(content: object) -> str:
+    if isinstance(content, list):
+        return "".join(p if isinstance(p, str) else p.get("text", "") for p in content)
+    return content if isinstance(content, str) else ""
+
+
+def render(body: dict) -> str:
+    """Qwen4's chat template in outline: effort and tools in one system turn, then the messages."""
+    out = f"<|im_start|>system\nReasoning effort is set to {body.get('reasoning_effort', 'high')}."
+    if body.get("tools"):
+        tools = "\n".join(json.dumps(t, sort_keys=True) for t in body["tools"])
+        out += f"\n\n# Tools\n<tools>\n{tools}\n</tools>"
+    out += "<|im_end|>\n"
+    for m in body["messages"]:
+        out += f"<|im_start|>{m['role']}\n{_text(m.get('content'))}<|im_end|>\n"
+    return out + "<|im_start|>assistant\n"
+
+
 class FakeLlama:
     """Records what the proxy asks of llama-server; replies carry llama.cpp's timings."""
 
     def __init__(self, slots_dir: Path | None = None) -> None:
         self.calls: list[tuple[str, str]] = []
         self.generations: list[dict] = []
+        self.prefills: list[str] = []  # prompts read with n_predict 0
+        self.renders: list[str] = []  # Chat Completions prompts, as the template renders them
         self.slots_dir = slots_dir  # where a save writes its file, as --slot-save-path does
         self.restored: list[str] = []
 
@@ -42,6 +62,20 @@ class FakeLlama:
         path = request.url.path
         if path == "/health":
             return httpx.Response(200, json={"status": "ok"})
+        if path == "/apply-template":
+            return httpx.Response(200, json={"prompt": render(json.loads(request.content))})
+        if path == "/tokenize":
+            return httpx.Response(
+                200, json={"tokens": [ord(c) for c in json.loads(request.content)["content"]]}
+            )
+        if path == "/completion":
+            body = json.loads(request.content)
+            assert body["n_predict"] == 0
+            self.calls.append((path, "prefill"))
+            self.prefills.append(body["prompt"])
+            return httpx.Response(
+                200, json={"content": "", "tokens_evaluated": len(body["prompt"])}
+            )
         if path.startswith("/slots/"):
             action = request.url.params["action"]
             self.calls.append((path, action))
@@ -53,6 +87,8 @@ class FakeLlama:
             return httpx.Response(200, json={"n_saved": 7, "n_restored": 7})
         if path in ("/v1/chat/completions", "/v1/messages"):
             self.generations.append(json.loads(request.content))
+            if path == "/v1/chat/completions":
+                self.renders.append(render(self.generations[-1]))
             assert "authorization" not in request.headers  # the token stays with the proxy
             return httpx.Response(
                 200,

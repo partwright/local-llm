@@ -9,13 +9,12 @@ from local_llm.auth import is_remote, presented_token
 from local_llm.config import Config
 from local_llm.conversation import (
     conversation_key,
-    cut_prefix,
     flatten_tool_references,
     key_trace,
     map_effort,
     normalize_responses_input,
-    prefix_chain,
 )
+from local_llm.prefix import Chain, chain_of, lead_of
 from local_llm.slots import SlotQueue, SlotStore
 
 
@@ -63,26 +62,31 @@ def test_effort_renamed_in_each_api_field() -> None:
     assert map_effort(untouched, table) is None and untouched["output_config"]["effort"] == "low"
 
 
-def test_prefix_chain_shares_the_leading_chunks() -> None:
+def test_chain_shares_the_leading_text_and_ends_a_lead_exactly() -> None:
     tools = [{"name": "Read", "description": "d" * 3000, "cache_control": {"type": "ephemeral"}}]
     a = {
         "tools": tools,
         "system": "s" * 3000 + "session A" + "z" * 2000,
         "messages": [{"role": "user", "content": "x"}],
     }
-    b = {
-        "tools": [{k: v for k, v in tools[0].items() if k != "cache_control"}],
-        "system": "s" * 3000 + "session B" + "z" * 2000,
-        "messages": [{"role": "user", "content": "y"}],
-    }
-    ca, cb = prefix_chain(a), prefix_chain(b)
-    shared = next(i for i, (x, y) in enumerate(zip(ca, cb, strict=False)) if x != y)
-    assert shared == 5 and len(ca) == len(cb) == 7
+    b = {**a, "system": "s" * 3000 + "session B" + "z" * 2000}
+    b["tools"] = [{k: v for k, v in tools[0].items() if k != "cache_control"}]
+    ca, cb = (chain_of(lead_of("/v1/messages", x)) for x in (a, b))  # type: ignore[arg-type]
+    shared = next(i for i, (x, y) in enumerate(zip(ca.entries, cb.entries)) if x != y)
+    assert ca.ends[shared - 1] <= ca.ends[ca.lead - 1] - 2000 and ca.lead == cb.lead
+    tail = {**a, "system": a["system"] + "!"}  # same whole chunks, one more char
+    ct = chain_of(lead_of("/v1/messages", tail))  # type: ignore[arg-type]
+    assert ct.entries[: ca.lead - 1] == ca.entries[: ca.lead - 1]
+    assert ct.entries[ca.lead - 1] != ca.entries[ca.lead - 1]
+
+
+def chain(entries: list[str]) -> Chain:
+    return Chain(entries, [1024 * (i + 1) for i in range(len(entries))], 0)
 
 
 def test_match_starts_from_a_contained_prefix_and_reports_a_parting(tmp_path: Path) -> None:
     store = SlotStore(tmp_path, cap_bytes=10**6)
-    for name, chain, tokens in [
+    for name, entries, tokens in [
         ("short.bin", ["a", "b"], 50),
         ("snap.bin", ["a", "b"], 10),
         ("other.bin", ["a", "b", "c", "q"], 900),
@@ -90,27 +94,10 @@ def test_match_starts_from_a_contained_prefix_and_reports_a_parting(tmp_path: Pa
     ]:
         if name != "gone.bin":  # evicted state, prefix left behind
             (tmp_path / name).write_bytes(b"s")
-        store.remember(name, chain, tokens)
-    m = store.match(["a", "b", "c", "z"], min_chunks=2)
-    assert (m.start, m.start_chunks, m.diverges_at) == ("snap.bin", 2, 3)
-    assert store.match(["a", "y"], min_chunks=2).start is None
-
-
-def test_cut_prefix_ends_inside_the_system_prompt() -> None:
-    body = {
-        "tools": [{"name": "t"}],
-        "system": [{"type": "text", "text": "a" * 100}, {"type": "text", "text": "b" * 100}],
-        "messages": [{"role": "user", "content": "q"}],
-        "stream": True,
-        "id_slot": 1,
-    }
-    tools_len = len('[{"name": "t"}]') + 1
-    probe = cut_prefix(body, tools_len + 150)
-    assert probe is not None
-    assert [b["text"] for b in probe["system"]] == ["a" * 100, "b" * 50]
-    assert probe["messages"] == [{"role": "user", "content": "."}] and probe["max_tokens"] == 1
-    assert "stream" not in probe and "id_slot" not in probe
-    assert cut_prefix(body, 3) is None  # inside the tools
+        store.remember(name, entries, tokens)
+    m = store.match(chain(["a", "b", "c", "z"]), min_chars=2048)
+    assert (m.start, m.start_entries, m.diverges_at) == ("snap.bin", 2, 3)
+    assert store.match(chain(["a", "y"]), min_chars=2048).start is None
 
 
 def test_eviction_takes_the_prefix_along(tmp_path: Path) -> None:

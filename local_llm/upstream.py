@@ -70,6 +70,18 @@ class LlamaClient:
             return {}
         return cast(dict[str, Any], resp.json())
 
+    async def post_json(self, path: str, body: dict[str, Any]) -> dict[str, Any] | None:
+        """A JSON call the proxy makes for itself; None, logged, when it fails."""
+        try:
+            resp = await self._http.post(path, json=body)
+        except httpx.HTTPError as e:
+            log.warning("%s failed: %s", path, e)
+            return None
+        if resp.status_code != httpx.codes.OK:
+            log.warning("%s -> %d %s", path, resp.status_code, resp.text[:200])
+            return None
+        return cast(dict[str, Any], resp.json())
+
     async def forward(
         self, method: str, path: str, query: str, headers: Mapping[str, str], body: bytes | None
     ) -> Reply:

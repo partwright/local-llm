@@ -1,7 +1,8 @@
 """One generation turn pinned to a slot: restore the conversation's saved state unless the slot
 still holds it, stream the reply, then save the state back and report how fast it ran. A new
-conversation starts from a saved prefix it repeats; once two conversations part, a snapshot of
-what they share is made in the background for the next one."""
+conversation starts from a saved prefix it repeats; the first one with a lead of its own saves
+that lead before its turn, and once two conversations part, a snapshot of what they share is made
+in the background for the next one. Each prefix ends at an exact template boundary."""
 
 from __future__ import annotations
 
@@ -14,16 +15,14 @@ from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import AbstractAsyncContextManager
 
 from .conversation import (
-    PREFIX_CHUNK,
     Json,
     conversation_key,
-    cut_prefix,
     key_trace,
     map_effort,
     normalize_responses_input,
-    prefix_chain,
 )
 from .meter import Meter, Timing
+from .prefix import Chain, Lead, chain_of, exact_prefix, lead_of
 from .slots import Match, SlotQueue, SlotStore
 from .upstream import LlamaClient, Reply
 
@@ -43,7 +42,7 @@ class Turns:
         prefix_min_chars: int,
         hold: Hold,
     ) -> None:
-        self._min_chunks = max(1, prefix_min_chars // PREFIX_CHUNK)
+        self._min_chars = prefix_min_chars
         self._client = client
         self._slots = slots
         self._store = store
@@ -74,10 +73,11 @@ class Turns:
         if renamed:
             log.info("effort %s sent as %s", *renamed)
         key = conversation_key(body)
-        chain = prefix_chain(body)
+        lead = lead_of(path, body)
+        chain = chain_of(lead) if lead else None
         log.info("key %s parts %s", (key or "-")[:8], key_trace(body))
         new = bool(key) and not self._store.has(key or "")
-        match = self._store.match(chain, self._min_chunks) if new else None
+        match = self._store.match(chain, self._min_chars) if new and chain else None
         t0 = time.monotonic()
         slot, current = await self._slots.acquire(key)
         waited = time.monotonic() - t0
@@ -96,11 +96,13 @@ class Turns:
                     self._store.touch(match.start)
                     log.info(
                         "key %s starts from %s: %d chars shared, %s tokens restored",
-                        key[:8],
+                        (key or "-")[:8],
                         match.start.removesuffix(".bin"),
-                        match.start_chunks * PREFIX_CHUNK,
+                        chain.ends[match.start_entries - 1] if chain else 0,
                         restored,
                     )
+                elif lead and chain and match and self._leads_alone(chain, match):
+                    restored = await self._save_lead(slot, lead, chain)
                 if restored is None:  # no file, or one the server refused: start clean
                     await self._client.slot_action(slot, "erase")
             body["id_slot"] = slot
@@ -122,55 +124,80 @@ class Turns:
             finally:
                 # shielded: a client hanging up must not leak the slot or skip the save
                 await asyncio.shield(self._finish(slot, key, chain, turn, meter, waited, restored))
-                if match:
-                    self._maybe_snapshot(path, body, chain, match)
+                if match and lead and chain:
+                    self._maybe_snapshot(lead, chain, match)
 
         return Reply(upstream.status, upstream.headers, chunks())
 
-    def _maybe_snapshot(self, path: str, body: Json, chain: list[str], match: Match) -> None:
+    def _leads_alone(self, chain: Chain, match: Match) -> bool:
+        """Nothing saved shares this request's lead, and the lead is worth a file of its own."""
+        return (
+            match.diverges_at == 0
+            and chain.lead > 0
+            and chain.ends[chain.lead - 1] >= self._min_chars
+        )
+
+    async def _prefill(self, slot: int, text: str, name: str, entries: list[str]) -> int | None:
+        """Read `text` alone into a clean slot and save it as a prefix; the tokens saved."""
+        t0 = time.monotonic()
+        await self._client.slot_action(slot, "erase")
+        done = await self._client.post_json(
+            "/completion",
+            {"prompt": text, "n_predict": 0, "cache_prompt": True, "id_slot": slot},
+        )
+        if done is None:
+            return None
+        saved = (await self._client.slot_action(slot, "save", name)).get("n_saved")
+        if not isinstance(saved, int):
+            return None
+        self._store.remember(name, entries, saved)
+        log.info(
+            "prefix %s: %d chars, %d tokens read and saved in %.1f s",
+            name.removesuffix(".bin"),
+            len(text),
+            saved,
+            time.monotonic() - t0,
+        )
+        return saved
+
+    async def _save_lead(self, slot: int, lead: Lead, chain: Chain) -> int | None:
+        """A first conversation: its lead read alone and saved, then its turn goes on from it."""
+        name = f"{SNAPSHOT_PREFIX}{chain.entries[chain.lead - 1]}.bin"
+        try:
+            text = await exact_prefix(self._client, lead, None)
+            if text is None:
+                log.info("no lead prefix: no template boundary found")
+                return None
+            return await self._prefill(slot, text, name, chain.entries[: chain.lead])
+        except Exception:
+            log.exception("lead prefix %s failed", name)
+            return None
+
+    def _maybe_snapshot(self, lead: Lead, chain: Chain, match: Match) -> None:
         """Another conversation parted from this one further in than any saved prefix reaches:
         save what they share, so the next new conversation skips it."""
         n = match.diverges_at
-        if n <= match.start_chunks:
+        if n <= match.start_entries:
             return
-        name = f"{SNAPSHOT_PREFIX}{chain[n - 1]}.bin"
+        name = f"{SNAPSHOT_PREFIX}{chain.entries[n - 1]}.bin"
         if name in self._snapshots or self._store.has(name):
             return
-        probe = cut_prefix(body, n * PREFIX_CHUNK)
-        if probe is None:
-            log.info("no prefix snapshot: conversations part inside the tools, at chunk %d", n)
-            return
-        task = asyncio.create_task(self._snapshot(path, probe, name, chain[:n]))
+        task = asyncio.create_task(self._snapshot(lead, chain.ends[n - 1], name, chain.entries[:n]))
         self._snapshots[name] = task
         task.add_done_callback(lambda _: self._snapshots.pop(name, None))
 
-    async def _snapshot(self, path: str, probe: Json, name: str, chain: list[str]) -> None:
+    async def _snapshot(self, lead: Lead, chars: int, name: str, entries: list[str]) -> None:
         try:
             async with self._hold():
+                text = await exact_prefix(self._client, lead, chars)
+                if text is None:
+                    log.info(
+                        "no prefix snapshot: conversations part at char %d, no boundary", chars
+                    )
+                    return
                 slot, _ = await self._slots.acquire(None)
                 try:
-                    t0 = time.monotonic()
-                    await self._client.slot_action(slot, "erase")
-                    probe["id_slot"] = slot
-                    reply = await self._client.forward(
-                        "POST", path, "", {"content-type": "application/json"},
-                        json.dumps(probe).encode(),
-                    )  # fmt: skip
-                    async for _ in reply.chunks:
-                        pass
-                    if reply.status != 200:
-                        log.warning("prefix snapshot %s: server answered %d", name, reply.status)
-                        return
-                    saved = (await self._client.slot_action(slot, "save", name)).get("n_saved")
-                    if isinstance(saved, int):
-                        self._store.remember(name, chain, saved)
-                    log.info(
-                        "prefix snapshot %s: %d chars, %s tokens in %.0f s",
-                        name.removesuffix(".bin"),
-                        len(chain) * PREFIX_CHUNK,
-                        saved,
-                        time.monotonic() - t0,
-                    )
+                    await self._prefill(slot, text, name, entries)
                 finally:
                     await self._slots.release(slot)
         except Exception:
@@ -180,7 +207,7 @@ class Turns:
         self,
         slot: int,
         key: str | None,
-        chain: list[str],
+        chain: Chain | None,
         turn: int,
         meter: Meter,
         waited: float,
@@ -192,7 +219,7 @@ class Turns:
             if key:
                 saved = (await self._client.slot_action(slot, "save", key)).get("n_saved")
                 if isinstance(saved, int):
-                    self._store.remember(key, chain, saved)
+                    self._store.remember(key, chain.entries if chain else [], saved)
             timing = meter.result()
             if timing is not None:
                 self._on_timing(streams, timing)

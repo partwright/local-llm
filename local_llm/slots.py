@@ -10,6 +10,8 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 
+from .prefix import Chain
+
 log = logging.getLogger(__name__)
 PREFIX_SUFFIX = ".prefix"  # beside a slot file: the prefix chain it starts with
 
@@ -54,11 +56,9 @@ class SlotQueue:
 
 @dataclass(frozen=True)
 class Match:
-    start: (
-        str | None
-    )  # a saved state whose whole prefix the request repeats; longest, then shortest
-    start_chunks: int
-    diverges_at: int  # most chunks shared with a state the request parts from
+    start: str | None  # a saved state whose whole prefix the request repeats; longest, smallest
+    start_entries: int
+    diverges_at: int  # most chain entries shared with a state the request parts from
 
 
 class SlotStore:
@@ -80,8 +80,9 @@ class SlotStore:
         """The prefix a saved state starts with, so a new conversation can start from it."""
         self._prefix(name).write_text(json.dumps({"chain": chain, "tokens": tokens}))
 
-    def match(self, chain: list[str], min_chunks: int) -> Match:
-        """Where a new conversation can start, and whether another one parted from it."""
+    def match(self, chain: Chain, min_chars: int) -> Match:
+        """Where a new conversation can start, and whether another one parted from it, counting
+        only what shares at least `min_chars` of leading text."""
         start: tuple[int, int, str] | None = None  # chunks, -tokens, name
         diverges_at = 0
         for p in self.dir.glob(f"*{PREFIX_SUFFIX}"):
@@ -95,11 +96,11 @@ class SlotStore:
                 continue
             theirs: list[str] = saved["chain"]
             shared = 0
-            for a, b in zip(chain, theirs, strict=False):
+            for a, b in zip(chain.entries, theirs, strict=False):
                 if a != b:
                     break
                 shared += 1
-            if shared < min_chunks:
+            if not shared or chain.ends[shared - 1] < min_chars:
                 continue
             if shared == len(theirs):  # its state ends inside this prompt, at a checkpoint
                 candidate = (shared, -saved["tokens"], name)

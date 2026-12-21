@@ -3,8 +3,8 @@
 - **Engram on the GPU, so Q4 weights.** Qwen4 carries a per-layer token-embedding table (the
   engram). On the CPU (`--override-tensor per_layer_token_embd=CPU`, the `qwen4-q8` entry) it is
   mmapped from SSD and fits beside Q8 weights, but every layer's row gather becomes a CPU round
-  trip: 10 tok/s a sequence, GPU 0-25% busy. On the GPU, 48 tok/s. Q8 weights plus the engram overflow the Metal working set; Q4 plus the IQ4_NL engram
-  fit at 27 GB resident.
+  trip: 10 tok/s a sequence, GPU 0-25% busy. On the GPU, 48 tok/s. Q8 weights plus the engram
+  overflow the Metal working set; Q4 plus the IQ4_NL engram fit at 27 GB resident.
 - **Few slots, many clients.** An agent spends much of its wall clock in tools, so a slot per
   client idles; a stateless slot per turn re-prefills the whole context every turn (under Ollama
   every trial timed out on that). The proxy keys a conversation by its system prompt and first
@@ -12,17 +12,33 @@
   still holds it, pins `id_slot`, streams the reply, and saves the state back. 7.5k tokens save
   in 0.3 s and restore in 0.08 s against 13 s of prefill; Qwen4's recurrent layers restore too.
   Files are LRU-evicted past `slot_cache_gb` (40); an evicted conversation pays one cold prefill.
-- **A new conversation starts from a prefix snapshot.** Clients repeat tools and system prompt
-  in every session and part further on: Desktop writes its session folder at token ~25k of ~38k,
-  after the tools, which Qwen's template renders first. Qwen4's recurrent state cannot be cut
-  back, and llama-server checkpoints it only near the end of each prompt, so a sibling
-  conversation's state is no use: its checkpoints lie past the parting. Each slot file has a
-  `.prefix` beside it, chained hashes of 1 KiB chunks of tools, system and first message. When a
-  new conversation parts from a saved one, the proxy sends, in the background, the same request
-  cut at the parting chunk and saves that state as `prefix-<hash>.bin`; later conversations
-  restore it and read ~500 tokens before the cut plus their own tail. Measured on Desktop's
-  request: 12,442 tokens read instead of 37,685, 25 s instead of 76 s. The same match restores a
-  conversation whose key changed but whose prefix did not.
+- **A new conversation starts from a prefix snapshot at an exact boundary.** Clients repeat tools
+  and system prompt in every session and part further on: Desktop writes its session folder at
+  token ~25k of ~38k, inside the system prompt. Qwen4's recurrent state cannot be cut back, and
+  llama-server checkpoints it only near the end of each prompt, so a saved state is reusable only
+  where it ends exactly where the new prompt still agrees, token for token (`get_reuse` at b12977
+  takes the state as is only then). Qwen4's template renders effort and tools as one system turn,
+  then each system message as its own turn. The proxy renders the leading part twice through
+  `/apply-template`, the same messages with two different endings, takes the text both share, and
+  cuts it after the last newline a `<` follows: a turn's special token, or an XML section of
+  Claude's prompt. `/tokenize` checks the cut on 256 chars before and 64 after, and an earlier
+  boundary is tried when a token would span it. That text alone goes through `/completion` with
+  `n_predict: 0` on a slot and is saved as `prefix-<hash>.bin`. The first conversation with a lead
+  of its own does this inline before its turn, which then reads only its tail, so the lead costs
+  one save and no extra prefill; when a later conversation parts from a saved one inside the lead,
+  the shared part up to the parting is saved in the background the same way. A family of
+  conversations so keeps one lead file plus one per parting, never one per conversation. Idea from
+  coderote's `PrefixCache` (one prefix per model).
+- **The prefix chain is the one index.** Each slot file has a `.prefix` beside it: hashes of the
+  leading text (effort and template arguments, tools, system messages, first user message) at every
+  1 KiB and at each part's end, so a lead snapshot matches only a request whose lead ends at the
+  same char. A request restores the longest saved state whose whole chain it repeats. The Anthropic
+  and Responses leads are converted to Chat Completions as llama-server's own converters do at
+  b12977 (system blocks joined with the billing stamp masked, `instructions` and developer items as
+  system turns, tools reduced to name, description and parameters), since `/apply-template` takes
+  only that shape. The character cut it replaced (a dummy user message after a cut system prompt)
+  read 12,442 tokens instead of 37,685 on Desktop's request, 25 s instead of 76 s, and still
+  re-read ~500 tokens before the cut; the exact cut is not yet measured on the serving Mac.
 - **Two slots, not three.** Decode is one shared GPU budget split across slots:
 
   | streams | tok/s a stream | context |

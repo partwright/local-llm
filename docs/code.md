@@ -10,6 +10,7 @@ One responsibility a module in `local_llm/`; `app.py` only wires them into route
 | `slots.py` | the slot queue with affinity, and the state files on SSD |
 | `upstream.py` | HTTP to llama-server |
 | `conversation.py` | which conversation a request continues; Responses reshaping |
+| `prefix.py` | a request's lead as llama-server renders it, its chain, its exact rendered prefix |
 | `prompt.py` | Claude's system prompt by rules per client version, drift and its report |
 | `registry.py`, `hub.py`, `downloads.py` | the model list, Hugging Face, background downloads |
 | `storage.py` | disk use and removal |

@@ -19,7 +19,8 @@ idle_unload_minutes = 15
 # SSD budget for saved conversation states (about 3 GB each at 128k); oldest go first.
 slot_cache_gb = 40
 # Conversations sharing at least this many leading characters (tools, system prompt) get a saved
-# snapshot of that prefix, so the next new one reads only what follows it.
+# snapshot of that prefix, so the next new one reads only what follows it; a first conversation
+# saves its lead when the lead is at least this long.
 prefix_min_chars = 8192
 
 [claude]

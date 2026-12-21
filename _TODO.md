@@ -5,7 +5,7 @@
   localStorage survive; fix `<artifacts>` rules
 
 26.12.21 · impact: med · effort: 4h
-- ✂️ Prefix snapshot at an exact template boundary (`/apply-template` twice, coderote's
+- ✅ ✂️ Prefix snapshot at an exact template boundary (`/apply-template` twice, coderote's
   PrefixCache), built on the first conversation
 
 26.12.21 · impact: med · effort: 4h

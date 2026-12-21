@@ -128,34 +128,65 @@ def test_turn_pins_a_slot_saves_and_records_speed(env) -> None:
     assert group["server"]["args"] == ["--temp", "1.0"]
 
 
+def wait_for(predicate) -> None:
+    for _ in range(100):
+        if predicate():
+            return
+        time.sleep(0.02)
+    raise AssertionError("never happened")
+
+
+def test_first_conversation_saves_its_lead_and_the_next_starts_from_it(env) -> None:
+    client, fake, _, root = env
+    add_tiny(client)
+    tools = [{"type": "function", "function": {"name": "Read", "description": "d" * 3000}}]
+    system = {"role": "system", "content": "rules " * 600}
+
+    def chat(question: str) -> None:
+        messages = [system, {"role": "user", "content": question}]
+        client.post("/v1/chat/completions", json={"tools": tools, "messages": messages})
+        client.post("/admin/unload")  # slots forget what they hold: every start is a restore
+
+    chat("first")
+    (prefix,) = (root / ".cache" / "slots").glob("prefix-*.bin")
+    assert [a for _, a in fake.calls] == ["erase", "prefill", "save", "save"]
+    (read,) = fake.prefills
+    assert read.endswith("<|im_end|>\n") and fake.renders[-1].startswith(read)
+    assert "first" not in read and "rules" in read
+
+    fake.calls.clear()
+    chat("second")
+    assert [a for _, a in fake.calls] == ["restore", "save"]
+    assert fake.restored[-1] == prefix.name and len(fake.prefills) == 1
+
+
 def test_third_conversation_starts_from_the_prefix_two_parted_at(env) -> None:
     client, fake, _, root = env
     add_tiny(client)
 
     def chat(session: str) -> None:
-        system = {"role": "system", "content": "rules " * 600 + session + " more" * 300}
+        system = {
+            "role": "system",
+            "content": "rules " * 600 + "\n<env>\n" + "shared " * 300 + session + " more" * 300,
+        }
         client.post(
             "/v1/chat/completions",
             json={"messages": [system, {"role": "user", "content": session}]},
         )
-        client.post("/admin/unload")  # slots forget what they hold: every start is a restore
+        client.post("/admin/unload")
 
-    chat("first")
-    fake.calls.clear()
-    chat("second")  # parts from the first: a snapshot of what they share follows the turn
-    snapshots = root / ".cache" / "slots"
-    for _ in range(100):
-        if list(snapshots.glob("prefix-*.bin")):
-            break
-        time.sleep(0.02)
-    (snapshot,) = snapshots.glob("prefix-*.bin")
-    probe = fake.generations[-1]
-    assert probe["max_tokens"] == 1 and "first" not in probe["messages"][0]["content"]
-    assert len(probe["messages"][0]["content"]) < len("rules " * 600)
+    chat("first")  # saves its whole lead
+    chat("second")  # parts from it inside the system prompt: a snapshot of what they share
+    wait_for(lambda: len(fake.prefills) == 2)
+    shared = fake.prefills[-1]
+    assert shared.endswith("rules \n") and fake.renders[-1].startswith(shared)
+    wait_for(lambda: len(list((root / ".cache" / "slots").glob("prefix-*.bin"))) == 2)
     fake.calls.clear()
     chat("third")
     assert [a for _, a in fake.calls][:2] == ["restore", "save"]
-    assert fake.restored[-1] == snapshot.name
+    assert fake.renders[-1].startswith(shared) and len(fake.prefills) == 2
+    snapshot = fake.restored[-1]
+    assert snapshot.startswith("prefix-") and (root / ".cache" / "slots" / snapshot).exists()
 
 
 def test_cutoff_set_per_model_survives_a_restart(env) -> None:
