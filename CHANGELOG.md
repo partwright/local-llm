@@ -20,6 +20,8 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
   stops the start.
 - Seams switch implementation by a config `use` table or an instance from code; a platform
   overlay (`--platform mac|android`) sits between `config.toml` and the state's override.
+- The fit counts KV as llama.cpp allocates it: Gemma's sliding-window layers hold a window, its
+  shared layers none, and the header read stops at the architecture's keys (4 MB, not 16).
 - Models, storage and speed through the admin API: pinned Hugging Face revisions, sha256-checked
   downloads, per-group token and time sums.
 - A catalogue per platform: vetted models pinned in `platforms/catalogue/<name>.toml` (the phone's

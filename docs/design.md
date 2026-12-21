@@ -78,3 +78,8 @@
   128k of a 0.6B model came to 18.47 GiB on a 14.7 GiB phone with no warning (fit's own estimate on
   the S26 Ultra, 2026-12-21). Now `metal` on the Mac, `meminfo` at 40 % of `MemTotal` on Android
   (coderote's measured share), `fixed` anywhere; a budget that cannot be read stops the start.
+- **KV per token follows llama.cpp's cache, layer by layer** (read in its source, anketa's pin
+  96ccc3a): no cache for recurrent layers, the MTP head (only the draft context caches it) or
+  Gemma 4's shared tail; a sliding-window layer holds window + 512 tokens a slot, not the context.
+  Gemma 4 E2B at 128k and f16 comes to 0.76 GiB where counting every layer as full gave 8.75 (sums
+  over its header, read 2026-12-21).

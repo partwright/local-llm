@@ -83,9 +83,11 @@ def _value(f: IO[bytes], kind: int) -> Any:
     return _read(f, fmt)
 
 
-def metadata(f: IO[bytes]) -> dict[str, Any]:
+def metadata(f: IO[bytes], partial: bool = False) -> dict[str, Any]:
     """Every key of the header; an array longer than MAX_ARRAY_KEPT reads as its length. A
-    stream that ends inside the header raises GgufError; read more of the file and retry."""
+    stream that ends inside the header raises GgufError, or with `partial` returns the keys whole
+    before the cut: the architecture's come before the vocabulary, which runs past 12 MB in
+    Gemma 4's files."""
     if f.read(4) != MAGIC:
         raise GgufError("not a GGUF file")
     _read(f, "<I")  # version
@@ -93,9 +95,20 @@ def metadata(f: IO[bytes]) -> dict[str, Any]:
     n = _read(f, "<Q")
     meta = {}
     for _ in range(n):
-        key = _string(f)
-        meta[key] = _value(f, _read(f, "<I"))
+        try:
+            key = _string(f)
+            meta[key] = _value(f, _read(f, "<I"))
+        except GgufError as e:
+            if partial and truncated(e):
+                break
+            raise
     return meta
+
+
+def architecture_read(meta: dict[str, Any]) -> bool:
+    """Whether a partial read holds what the fit needs: the architecture and its layer count."""
+    arch = meta.get("general.architecture")
+    return isinstance(arch, str) and f"{arch}.block_count" in meta
 
 
 def truncated(e: GgufError) -> bool:

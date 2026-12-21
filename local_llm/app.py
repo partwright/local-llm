@@ -23,7 +23,7 @@ from .config import Config
 from .conversation import flatten_tool_references
 from .downloads import Downloads, Progress
 from .fit import Fit, estimate
-from .gguf import GgufError, metadata, truncated
+from .gguf import GgufError, architecture_read, metadata
 from .hub import Hub, HubError
 from .launch import argv
 from .live import QueueView, SlotView
@@ -59,7 +59,9 @@ PROJECTOR_HELP = (
     "The image encoder GGUF in the same repo, such as mmproj-F16.gguf, loaded with --mmproj; "
     "without it llama-server refuses image input"
 )
-HEADER_BYTES, HEADER_MAX = 16 << 20, 128 << 20  # Qwen4's header with its vocabulary: 10.9 MB
+# The architecture's keys precede the vocabulary (Qwen4's header in full: 10.9 MB), so the first
+# read stops at them; a header that puts them later doubles the read up to the cap.
+HEADER_BYTES, HEADER_MAX = 4 << 20, 128 << 20
 MONTH = r"^\d{4}-(0[1-9]|1[0-2])$"
 CUTOFF_HELP = (
     "Where the dates come from: the maker's statement, or how they were estimated when it "
@@ -286,20 +288,24 @@ def create_app(
 
     async def fit(entry: ModelEntry) -> Fit | None:
         """The memory estimate from the model file's header, read from the hub before download."""
-        n, meta = HEADER_BYTES, None
-        while meta is None:
+        n = HEADER_BYTES
+        while True:
             try:
                 head = await hub.head(entry.repo, entry.revision, entry.model, n)
             except HubError as e:
                 log.warning("model %s: no memory estimate: %s", entry.name, e)
                 return None
             try:
-                meta = metadata(io.BytesIO(head))
+                meta = metadata(io.BytesIO(head), partial=True)
             except GgufError as e:
-                if not truncated(e) or len(head) < n or n >= HEADER_MAX:
-                    log.warning("model %s: no memory estimate, header unread: %s", entry.name, e)
-                    return None
-                n *= 2
+                log.warning("model %s: no memory estimate, header unread: %s", entry.name, e)
+                return None
+            if architecture_read(meta):
+                break
+            if len(head) < n or n >= HEADER_MAX:
+                log.warning("model %s: no memory estimate, no architecture keys", entry.name)
+                return None
+            n *= 2
         server = cfg.server(entry.name)
         try:
             result = estimate(

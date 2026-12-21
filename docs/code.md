@@ -16,7 +16,7 @@ One responsibility a module in `local_llm/`; `app.py` only wires them into route
 | `prompt.py`                             | Claude's system prompt by rules per client version, drift and its report          |
 | `registry.py`, `hub.py`, `downloads.py` | the model list, Hugging Face, background downloads                                |
 | `catalogue.py`                          | the platform's vetted models, search and pick beyond them, split GGUF parts       |
-| `gguf.py`, `fit.py`                     | a GGUF header; whether a model fits the host's memory budget                      |
+| `gguf.py`, `fit.py`                     | a GGUF header; KV per layer kind (full, window, shared, recurrent); fit to budget |
 | `plugins.py`                            | seams: a config `use` table or a code instance picks each one's implementation    |
 | `budget.py`                             | the `budget` seam: Metal's working set, a share of `MemTotal`, or a fixed size    |
 | `storage.py`                            | disk use and removal                                                              |
