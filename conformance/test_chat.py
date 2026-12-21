@@ -50,7 +50,12 @@ def test_chat_stream(client: httpx.Client, model: str) -> None:
     assert len({c["id"] for c in got}) == 1, "one id across the stream"
     finishes = [ch["finish_reason"] for c in got for ch in c["choices"] if ch["finish_reason"]]
     assert finishes == ["length"], "one finish_reason, and 12 tokens cannot finish a count"
-    text = "".join(ch["delta"].get("content") or "" for c in got for ch in c["choices"])
+    # A thinking model (Qwen3.5, the phone's) spends 12 tokens in reasoning_content
+    text = "".join(
+        (ch["delta"].get("content") or "") + (ch["delta"].get("reasoning_content") or "")
+        for c in got
+        for ch in c["choices"]
+    )
     assert text.strip()
     [usage] = [c["usage"] for c in got if c.get("usage")]
     assert not got[-1]["choices"] and got[-1]["usage"], "usage comes last, with no choices"
