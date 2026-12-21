@@ -33,7 +33,9 @@ python3 probes/bench/bench.py summary <trajectories> <out dir>/*.jsonl --diff
   to the last, the earlier turns whole with their calls and outputs, and of the context only the
   clock and what changed (timers, single lamp lines). The history is gpt's, so the slot parts from
   it at the previous answer, which is prefilled again; a model's own answers would match.
-- `--examples FILE` appends alisa's few-shot examples to the instructions, inside the prefix.
+- `--examples FILE` puts alisa's examples, as `python -m alisa.examples` prints them, into the
+  prefix as turns after the system one. Trajectories recorded since alisa sends them hold them too:
+  a replay without `--state` keeps their words and drops their calls.
 - Hosted search becomes a `web_search` function tool. Sampling is Qwen's non-thinking default for
   every model; `chat_template_kwargs` turns thinking off per family (Qwen4 needs `reasoning_effort:
   off` as well, or its template raises on the conflict).

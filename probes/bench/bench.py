@@ -94,7 +94,9 @@ def gpt_move(output: list[dict]) -> str:
     return TALK
 
 
-def messages_of(instructions: str, items: list[dict], memory_in_prefix: bool = False) -> list[dict]:
+def messages_of(
+    instructions: str, items: list[dict], memory_in_prefix: bool = False, examples: list[dict] = ()
+) -> list[dict]:
     """Instructions alone in the system turn, the turn's context on its last user message, so the
     system turn and the tools stay one prefix. With memory_in_prefix the memory is already in
     instructions and each turn's own copy is dropped."""
@@ -104,7 +106,7 @@ def messages_of(instructions: str, items: list[dict], memory_in_prefix: bool = F
         if i.get("role") == "system"
         and not (memory_in_prefix and i["content"].startswith(MEMORY_HEAD))
     )
-    msgs = [{"role": "system", "content": instructions}]
+    msgs = [{"role": "system", "content": instructions}, *examples]
     rest = [i for i in items if i.get("role") in ("user", "assistant")]
     for n, i in enumerate(rest):
         content = i["content"]
@@ -136,6 +138,8 @@ def chat_of(items: list[dict]) -> list[dict]:
             out.append(
                 {"role": "tool", "tool_call_id": i["call_id"], "content": text_of(i["output"])}
             )
+        elif i.get("role") == "user":
+            out.append({"role": "user", "content": text_of(i["content"])})
         elif i.get("role") == "assistant" and (text := text_of(i["content"])):
             out.append({"role": "assistant", "content": text})
     return out
@@ -167,10 +171,12 @@ def context_of(items: list[dict]) -> str:
     )
 
 
-def conversation(instructions: str, rows: list[dict]) -> list[tuple[list[dict], dict]]:
+def conversation(
+    instructions: str, rows: list[dict], examples: list[dict] = ()
+) -> list[tuple[list[dict], dict]]:
     """Each request of one conversation as the next in an append-only chat: the earlier turns
     whole, calls included, and of the context only the clock and the blocks that changed."""
-    msgs = [{"role": "system", "content": instructions}]
+    msgs = [{"role": "system", "content": instructions}, *examples]
     sent = ["", "", ""]
     out = []
     for row in rows:
@@ -190,13 +196,17 @@ def common_prefix(a: str, b: str) -> str:
     return a[:n]
 
 
-def warm_prefix(base: str, instructions: str, tools: list[dict], kwargs: dict) -> dict:
+def warm_prefix(
+    base: str, instructions: str, tools: list[dict], kwargs: dict, examples: list[dict] = ()
+) -> dict:
     """Prefill the prefix every request shares and save the slot. Any chat template: the prefix is
     what two renders differing only in the user's words have in common."""
 
     def render(word: str) -> str:
         body = {
-            "messages": messages_of(instructions, [{"role": "user", "content": word}]),
+            "messages": messages_of(
+                instructions, [{"role": "user", "content": word}], examples=examples
+            ),
             "tools": tools,
             "chat_template_kwargs": kwargs,
         }
@@ -287,8 +297,11 @@ def run(a: argparse.Namespace) -> None:
     tools = tools_of(prompt)
     kwargs = json.loads(a.kwargs)
     instructions = prompt["instructions"]
+    examples = []
     if a.examples:
-        instructions += f"\n\n{a.examples.read_text().strip()}"
+        exported = json.loads(a.examples.read_text())
+        instructions += f"\n\n{exported['note']}" if exported["note"] else ""
+        examples = chat_of(exported["items"])
     if a.memory_in_prefix or a.state:
         memory = [
             i["content"]
@@ -296,7 +309,7 @@ def run(a: argparse.Namespace) -> None:
             if i.get("role") == "system" and i["content"].startswith(MEMORY_HEAD)
         ]
         instructions += "".join(f"\n\n{m}" for m in memory)
-    warm = warm_prefix(a.base, instructions, tools, kwargs)
+    warm = warm_prefix(a.base, instructions, tools, kwargs, examples)
     print("prefix:", warm)
     with a.out.open("w") as f:
         f.write(json.dumps({"warm": warm}) + "\n")
@@ -306,11 +319,12 @@ def run(a: argparse.Namespace) -> None:
             plan = [
                 (msgs, row, n == 0)
                 for _, conv in itertools.groupby(rows, key=lambda r: r["conv"])
-                for n, (msgs, row) in enumerate(conversation(instructions, list(conv)))
+                for n, (msgs, row) in enumerate(conversation(instructions, list(conv), examples))
             ]
         else:
             plan = [
-                (messages_of(instructions, r["input"], a.memory_in_prefix), r, True) for r in rows
+                (messages_of(instructions, r["input"], a.memory_in_prefix, examples), r, True)
+                for r in rows
             ]
         for msgs, row, restore in plan:
             res = run_one(a.base, msgs, tools, kwargs, restore)
@@ -335,14 +349,19 @@ def summary(a: argparse.Namespace) -> None:
         talk = [r for r in rows if not r["calls"]]
         tool = [r for r in rows if r["calls"]]
         ours = [r["calls"][0]["name"] if r["calls"] else TALK for r in rows]
-        same = sum(gpt_move(t["gpt"]) == o for t, o in zip(traj, ours, strict=False))
+        pairs = [(gpt_move(t["gpt"]), o) for t, o in zip(traj, ours, strict=False)]
+        same = sum(g == o for g, o in pairs)
+        # A tool where gpt only spoke, and words where gpt called a tool.
+        over = sum(g == TALK != o for g, o in pairs)
+        under = sum(o == TALK != g for g, o in pairs)
         print(
             f"{path.stem}: n {len(rows)}, suffix {median(rows, 'prompt_n')} tok, "
             f"restore {median(rows, 'restore_ms')} ms, "
             f"first sentence {median(talk, 'first_sentence_ms')} ms (n {len(talk)}), "
             f"tool call {median(tool, 'tool_call_ms')} ms (n {len(tool)}), prefill "
             f"{median(rows, 'prompt_tps')} tok/s, decode {median(rows, 'decode_tps')} tok/s, "
-            f"same first move as gpt {same}/{len(rows)}"
+            f"same first move as gpt {same}/{len(rows)}, tool where gpt spoke {over}, "
+            f"words where gpt called {under}"
         )
         later = [r for r in rows if r.get("restored") is False]
         if later:
@@ -370,7 +389,11 @@ def main() -> None:
     r.add_argument("--kwargs", default='{"enable_thinking": false}', help="chat_template_kwargs")
     r.add_argument("--memory-in-prefix", action="store_true")
     r.add_argument("--state", action="store_true", help="keep each conversation in the slot")
-    r.add_argument("--examples", type=pathlib.Path, help="text appended to the instructions")
+    r.add_argument(
+        "--examples",
+        type=pathlib.Path,
+        help="alisa's examples as `python -m alisa.examples` prints them",
+    )
     r.add_argument("--limit", type=int, default=0)
     r.set_defaults(fn=run)
     s = sub.add_parser("summary")

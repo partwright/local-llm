@@ -76,3 +76,25 @@ def test_a_conversation_only_appends() -> None:
     # Unchanged lamps are not repeated; changed ones are.
     assert second[-1]["content"] == "Сейчас 2026-12-21 17:29.\n\nКак дела"
     assert third[-1]["content"] == "Сейчас 2026-12-21 17:29.\nЛампы:\nOffice: выключено\n\nВключи"
+
+
+def test_examples_follow_the_system_turn_as_turns() -> None:
+    call = {
+        "type": "function_call",
+        "call_id": "example_1",
+        "name": "set_volume",
+        "arguments": "{}",
+    }
+    done = {"type": "function_call_output", "call_id": "example_1", "output": "Готово."}
+    items = [
+        {"role": "user", "content": "Тише"},
+        call,
+        done,
+        {"role": "assistant", "content": "Да."},
+    ]
+    examples = bench.chat_of(items)
+    assert [m["role"] for m in examples] == ["user", "assistant", "tool", "assistant"]
+    rows = [_row("Как дела", "Лампы:\nOffice: включено", [])]
+    ((msgs, _),) = bench.conversation("SYS", rows, examples)
+    assert msgs[1:5] == examples
+    assert bench.messages_of("SYS", _items("Свет"), examples=examples)[1:5] == examples
