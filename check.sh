@@ -3,8 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 uv sync --quiet
-bash -n probes/bench/models.sh
-uvx ruff check local_llm tests probes
-uvx ruff format --check local_llm tests
+bash -n probes/bench/models.sh conformance/run.sh
+uvx ruff check local_llm tests probes conformance
+uvx ruff format --check local_llm tests conformance
 uvx pyright
 uv run pytest -q

@@ -8,3 +8,7 @@ run = "ship.sh"
 [rig.bench]
 about = "a client's real requests replayed on candidate GGUFs on the second MacBook, prefix parked; args: <trajectories> <out dir> <label>=<gguf>=<kwargs>... (docs/bench.md)"
 run = "probes/bench/models.sh"
+
+[rig.conformance]
+about = "the HTTP conformance suite against a live server, Mac or phone; args: --model <small model> [--base-url] [--token] [--target mac|phone|coderote] (conformance/README.md)"
+run = "conformance/run.sh"

@@ -21,4 +21,4 @@ line-length = 100
 [tool.pyright]
 venvPath = "."
 venv = ".venv"
-include = ["local_llm"]
+include = ["local_llm", "conformance"]

@@ -27,6 +27,8 @@ One responsibility a module in `local_llm/`; `app.py` only wires them into route
   OpenAPI schema and the public index, and the MCP SDK mounts into the same Starlette app.
 - `probes/` need the model: slot restore, an opencode-shaped Responses call, an agent-shaped load
   test, and the [bench](bench.md) of a client's real requests on candidate models.
+  [`conformance/`](../conformance/README.md) is the HTTP suite the Mac and the phone must both
+  pass, run against a live server, outside `check.sh`.
   `tools/prompt_rules.py` refreshes a prompt rules file from a request. `tools/therm.sh` prints
   thermal pressure, GPU residency and power every 10 s (sudo); `tools/temps.py` the temperatures
   once, without sudo.

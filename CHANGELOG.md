@@ -37,4 +37,6 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
 - Ships as one self-contained LocalLLM.app (Python, packages, llama.cpp b12977) with `partlab deploy
   local-llm:work`; state stays in `~/.config/partlab/local-llm/`.
 - Starts at login; tailnet callers need the token.
+- An HTTP conformance suite (`partlab rig local-llm conformance`) runs against a live server, Mac
+  or phone, and marks what today's coderote gate lacks as expected failures.
 - Not yet: the relay needs a live kubectl login.
