@@ -78,6 +78,17 @@
   128k of a 0.6B model came to 18.47 GiB on a 14.7 GiB phone with no warning (fit's own estimate on
   the S26 Ultra, 2026-12-21). Now `metal` on the Mac, `meminfo` at 40 % of `MemTotal` on Android
   (coderote's measured share), `fixed` anywhere; a budget that cannot be read stops the start.
+- **The engine is a seam for the command line, not the process**: the supervisor starts whatever
+  argv and environment `engine` returns and polls its health path, so an MLX server plugs in as a
+  class. `llama-server` keeps the Mac's fixed flags on the phone too (`--cache-ram 0`, since the
+  proxy parks slot state on SSD there as well; mmap, which lets the 35B page from flash; flash
+  attention, which llama.cpp's CPU build runs); the overlay adds coderote's measured CPU setup:
+  4 threads on the top-clocked cores (`cpu_mask = "fastest"` reads sysfs: `0xc3` on the S26),
+  `--batch-size 512` so a cancel lands within 512 tokens, and KleidiAI's thread totals.
+- **Progress is a seam with one choice on both hosts**: `slots` polls `/slots`, `log` follows the
+  server's log as coderote's `ServerLog.kt` did. coderote's docs give no reason to avoid `/slots`
+  (its point was that the gate relays bytes unparsed, which polling also keeps), so both overlays
+  use `slots`; `log` adds a cancelled flag and needs no HTTP while a batch runs.
 - **KV per token follows llama.cpp's cache, layer by layer** (read in its source, anketa's pin
   96ccc3a): no cache for recurrent layers, the MTP head (only the draft context caches it) or
   Gemma 4's shared tail; a sliding-window layer holds window + 512 tokens a slot, not the context.

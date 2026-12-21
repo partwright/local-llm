@@ -1,5 +1,5 @@
 """What each slot is doing right now: the proxy's own phase of a turn (waiting for a slot,
-restoring, saving) joined with llama-server's `/slots` while the request runs there."""
+restoring, saving) joined with the `progress` seam's reading while the request runs there."""
 
 from __future__ import annotations
 
@@ -8,9 +8,11 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
+from pathlib import Path
 from typing import Any, Protocol, TypedDict
 
 from .meter import Meter
+from .progress import Progress, Reading
 
 # where llama-server counts a request's prompt tokens without running it, per generation path
 COUNT_PATHS = {
@@ -61,6 +63,7 @@ class SlotView(TypedDict):
     percent: float | None  # of the prompt in the slot
     decoded: int | None
     tokens_per_s: float | None  # prefill or decode rate since that phase began
+    cancelled: bool  # the client left; the server stops at its next batch
 
 
 class QueueView(TypedDict):
@@ -70,8 +73,16 @@ class QueueView(TypedDict):
 
 
 class Live:
-    def __init__(self, n_slots: int, clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(
+        self,
+        n_slots: int,
+        progress: Progress,
+        log_file: Path,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         self._n = n_slots
+        self._progress = progress
+        self._log_file = log_file
         self._clock = clock
         self._ids = itertools.count()
         self._queue: dict[int, tuple[Work, str | None, float]] = {}
@@ -112,14 +123,12 @@ class Live:
     async def view(self, upstream: Upstream | None) -> tuple[list[SlotView], list[QueueView]]:
         """Every slot and the turns waiting for one; llama-server is asked only when loaded."""
         now = self._clock()
-        server: dict[int, dict[str, Any]] = {}
+        server: dict[int, Reading] = {}
         if upstream is not None:
-            raw = await upstream.get_json("/slots")
-            if isinstance(raw, list):
-                server = {s["id"]: s for s in raw if isinstance(s, dict) and "id" in s}
+            server = await self._progress.read(upstream, self._log_file)
         views = []
         for i in range(self._n):
-            views.append(await self._slot(i, self._slots.get(i), server.get(i, {}), now, upstream))
+            views.append(await self._slot(i, self._slots.get(i), server.get(i), now, upstream))
         queue = [
             QueueView(work=w, key=k[:8] if k else None, waiting_s=round(now - t, 1))
             for w, k, t in sorted(self._queue.values(), key=lambda q: q[2])
@@ -130,7 +139,7 @@ class Live:
         self,
         i: int,
         a: Activity | None,
-        s: dict[str, Any],
+        r: Reading | None,
         now: float,
         upstream: Upstream | None,
     ) -> SlotView:
@@ -145,28 +154,33 @@ class Live:
             percent=None,
             decoded=None,
             tokens_per_s=None,
+            cancelled=False,
         )
         if a and a.state != State.QUEUED:
             return view  # the proxy's own phase: llama-server holds no request for this slot
-        if not s.get("is_processing"):
+        if r is None:
             return view
-        decoded = int((s.get("next_token") or [{}])[0].get("n_decoded", 0))
-        cached = int(s.get("n_prompt_tokens", 0))
-        view["prompt_tokens"], view["decoded"] = cached, decoded
-        if decoded == 0:
+        view["prompt_tokens"], view["decoded"] = r.prompt_tokens, r.decoded
+        view["cancelled"] = r.cancelled
+        if r.decoded == 0:
             view["state"] = State.PREFILLING
-            total = await self._total(upstream, a) if a and upstream else None
-            view["prompt_total"] = total
-            if total:
-                view["percent"] = round(min(100.0, 100 * cached / total), 1)
+            if r.share is not None:
+                view["percent"] = round(min(100.0, 100 * r.share), 1)
+            else:
+                total = await self._total(upstream, a) if a and upstream else None
+                view["prompt_total"] = total
+                if total:
+                    view["percent"] = round(min(100.0, 100 * r.prompt_tokens / total), 1)
             elapsed = now - a.since if a else 0
-            if elapsed > 0:
-                view["tokens_per_s"] = round(
-                    int(s.get("n_prompt_tokens_processed", 0)) / elapsed, 1
-                )
+            if r.rate is not None:
+                view["tokens_per_s"] = r.rate
+            elif r.processed is not None and elapsed > 0:
+                view["tokens_per_s"] = round(r.processed / elapsed, 1)
         else:
             view["state"] = State.DECODING
             first = a.meter.first_delta if a and a.meter else None
-            if first is not None and now > first and decoded > 1:
-                view["tokens_per_s"] = round((decoded - 1) / (now - first), 1)
+            if first is not None and now > first and r.decoded > 1:
+                view["tokens_per_s"] = round((r.decoded - 1) / (now - first), 1)
+            elif r.rate is not None:
+                view["tokens_per_s"] = r.rate
         return view

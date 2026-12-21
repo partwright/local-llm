@@ -6,10 +6,12 @@ One responsibility a module in `local_llm/`; `app.py` only wires them into route
 |-----------------------------------------|-----------------------------------------------------------------------------------|
 | `backends.py`                           | a server per model, by the name a request gives; models kept loaded               |
 | `supervisor.py`                         | the llama-server process: load on demand, idle unload, never under a request      |
-| `launch.py`                             | its command line for a model, and the parameters speed is keyed by                |
+| `launch.py`                             | where a model's server keeps slot files and its log; what speed is keyed by       |
+| `engine.py`                             | the `engine` seam: llama-server's argv and env, threads and core pinning          |
 | `turns.py`                              | one generation on a slot: restore, stream, save, report timing                    |
 | `slots.py`                              | the slot queue with affinity, and the state files on SSD                          |
 | `live.py`                               | what each slot does right now, for `/admin/status`                                |
+| `progress.py`                           | the `progress` seam: a slot's work from `/slots` or from the server's log         |
 | `upstream.py`                           | HTTP to llama-server                                                              |
 | `conversation.py`                       | which conversation a request continues; Responses reshaping                       |
 | `prefix.py`                             | a request's lead as llama-server renders it, its chain, its exact rendered prefix |

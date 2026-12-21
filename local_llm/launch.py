@@ -1,4 +1,5 @@
-"""The llama-server command line for a model, and the parameters a speed sample is keyed by."""
+"""Where a model's server keeps its slot files and log, and the parameters a speed sample is keyed
+by; the command line is the `engine` seam's."""
 
 from __future__ import annotations
 
@@ -32,29 +33,6 @@ def slots_dir(cfg: Config, model: str) -> Path:
     return cfg.state / "slots" / model
 
 
-def argv(cfg: Config, entry: ModelEntry, port: int) -> list[str]:
-    server = cfg.server(entry.name)
-    folder = entry.folder(cfg.state / "models")
-    shard = ["--shard", str(folder / entry.shard)] if entry.shard else []
-    projector = ["--mmproj", str(folder / entry.projector)] if entry.projector else []
-    return [
-        cfg.llama_server,
-        "--model", str(folder / entry.model),
-        *shard,
-        *projector,
-        "--alias", entry.name,
-        "--host", "127.0.0.1",
-        "--port", str(port),
-        "--parallel", str(server.slots),
-        "--ctx-size", str(server.slots * server.ctx_per_slot),
-        "--flash-attn", "on",
-        # the proxy restores state from files; llama-server's RAM prompt cache would double it
-        "--cache-ram", "0",
-        "--cache-type-k", server.kv_type,
-        "--cache-type-v", server.kv_type,
-        "--slot-save-path", str(slots_dir(cfg, entry.name)),
-        "--load-mode", "mmap",
-        "--metrics",
-        "--log-file", str(cfg.state / "logs" / f"server-{entry.name}.log"),
-        *entry.args,
-    ]  # fmt: skip
+def server_log(cfg: Config, model: str) -> Path:
+    """Where the model's server writes its log; the `log` progress built-in reads it."""
+    return cfg.state / "logs" / f"server-{model}.log"

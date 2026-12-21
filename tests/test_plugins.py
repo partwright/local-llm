@@ -89,7 +89,8 @@ def test_a_budget_from_code_wins_over_config(tmp_path: Path) -> None:
             return GIB
 
     # config names a budget that cannot load; the instance from code is used instead
-    cfg = replace(config(tmp_path), seams={"budget": {"use": "no.such:Thing"}})
+    seams = config(tmp_path).seams | {"budget": {"use": "no.such:Thing"}}
+    cfg = replace(config(tmp_path), seams=seams)
     with TestClient(create_app(cfg, plugins=Plugins(budget=Spy()))):
         assert called == [1]
 

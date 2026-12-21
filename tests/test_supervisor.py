@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from local_llm.engine import Launch
 from local_llm.supervisor import BusyError, LoadError, Supervisor
 
 SLEEPER = [sys.executable, "-c", "import time; time.sleep(3600)"]
@@ -20,7 +21,7 @@ def make(
         return True
 
     sup = Supervisor(
-        command=lambda model: command,
+        command=lambda model: Launch(command),
         healthy=healthy,
         idle_s=idle_s,
         log_path=tmp_path / "serve.out",
@@ -103,7 +104,7 @@ def test_a_crashing_server_is_a_load_error(tmp_path: Path) -> None:
             return False
 
         sup = Supervisor(
-            command=lambda model: [sys.executable, "-c", "raise SystemExit(3)"],
+            command=lambda model: Launch([sys.executable, "-c", "raise SystemExit(3)"]),
             healthy=never,
             idle_s=60,
             log_path=tmp_path / "serve.out",

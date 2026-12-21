@@ -55,6 +55,27 @@ margin_gb = 3  # GiB
 # A table that names `use` replaces the earlier one whole; without it, its keys change options.
 [budget]
 
+# What starts a model's server. use = "llama-server" (llama.cpp); the platform overlay adds what the
+# host needs. Options, all optional:
+#   threads: CPU threads for generation and prompt; unset, llama.cpp picks.
+#   cpu_mask: hex cores to run on ("0xc3"), or "fastest": as many of the highest-clocked cores as
+#     threads, read from sysfs.
+#   cpu_strict: keep each thread on its core of the mask.
+#   batch_size: prompt tokens per step; the server reports progress and notices a cancel once a
+#     step, so a smaller one stops a cancelled prompt sooner and reads it a little slower.
+#   args: flags every model gets on this host, before the model's own args.
+#   env: variables the server starts with, over the proxy's own.
+#   use = "pkg.mod:Attr": your own class with health_path and launch(cfg, entry, port).
+[engine]
+use = "llama-server"
+
+# Where /admin/status reads each slot's work while llama-server runs it:
+#   use = "slots": polls llama-server's /slots; prefill percent from a token count of the request.
+#   use = "log": follows the server's log; percent and rate as llama-server prints them every
+#     batch, and a request whose client left shows as cancelled.
+[progress]
+use = "slots"
+
 [claude]
 # The /claude route rewrites Claude's system prompt by rules per client version
 # (local_llm/prompt_rules/). A replaced section whose words differ from the recorded one by more

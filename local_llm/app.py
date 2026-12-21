@@ -25,7 +25,6 @@ from .downloads import Downloads, Progress
 from .fit import Fit, estimate
 from .gguf import GgufError, architecture_read, metadata
 from .hub import Hub, HubError
-from .launch import argv
 from .live import QueueView, SlotView
 from .plugins import Kind, Plugins
 from .plugins import build as build_seam
@@ -222,14 +221,16 @@ def create_app(
     cfg: Config,
     transport: httpx.AsyncBaseTransport | None = None,
     hub_transport: httpx.AsyncBaseTransport | None = None,
-    command: Callable[[ModelEntry, int], list[str]] | None = None,
     reap_every_s: float = 30.0,
     plugins: Plugins | None = None,
 ) -> FastAPI:
-    """The transports and `command` (argv for a model) stand in for llama-server and Hugging
-    Face in tests; `plugins` replace the seams config names. Raises when a seam cannot load."""
+    """The transports stand in for llama-server and Hugging Face in tests; `plugins` replace
+    the seams config names (a test's engine starts a stand-in process). Raises when a seam cannot
+    load."""
     plugins = plugins or Plugins()
     budget = (plugins.budget or build_seam(Kind.BUDGET, cfg.seams.get(Kind.BUDGET))).bytes()
+    engine = plugins.engine or build_seam(Kind.ENGINE, cfg.seams.get(Kind.ENGINE))
+    progress = plugins.progress or build_seam(Kind.PROGRESS, cfg.seams.get(Kind.PROGRESS))
     log.info("memory budget %.1f GiB", budget / GIB)
     registry = Registry(cfg.state / "models.json")
     storage = Storage(cfg.state)
@@ -238,8 +239,7 @@ def create_app(
     downloads = Downloads(hub, registry, storage.models_root)
     speed = SpeedStats(cfg.state / "speed.json")
     prompt = PromptRules(cfg.state, cfg.state / "logs", cfg.drift_max_distance)
-    build = command or (lambda entry, port: argv(cfg, entry, port))
-    backends = Backends(cfg, registry, speed, build, transport)
+    backends = Backends(cfg, registry, speed, engine, progress, transport)
 
     guard = Depends(TokenGuard(load_or_create_token(cfg.state / "token")))
 

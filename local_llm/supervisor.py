@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import TypedDict
+from typing import TYPE_CHECKING, TypedDict
+
+if TYPE_CHECKING:
+    from .engine import Launch
 
 log = logging.getLogger(__name__)
 
@@ -35,7 +39,7 @@ class Supervisor:
 
     def __init__(
         self,
-        command: Callable[[str], list[str]],
+        command: Callable[[str], Launch],
         healthy: Callable[[], Awaitable[bool]],
         idle_s: float,
         log_path: Path,
@@ -62,11 +66,13 @@ class Supervisor:
         log.info("loading %s", model)
         self._log_path.parent.mkdir(parents=True, exist_ok=True)
         try:
-            command = self._command(model)
+            launch = self._command(model)
         except ValueError as e:  # unknown or not yet downloaded
             raise LoadError(str(e)) from e
         with self._log_path.open("ab") as out:
-            proc = await asyncio.create_subprocess_exec(*command, stdout=out, stderr=out)
+            proc = await asyncio.create_subprocess_exec(
+                *launch.argv, stdout=out, stderr=out, env=os.environ | launch.env
+            )
         self._proc, self.model = proc, model
         deadline = time.monotonic() + self._load_timeout_s
         while not await self._healthy():

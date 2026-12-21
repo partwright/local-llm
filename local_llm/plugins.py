@@ -8,9 +8,13 @@ import importlib
 import inspect
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .budget import Budget
+
+if TYPE_CHECKING:  # both import config, which imports this module
+    from .engine import Engine
+    from .progress import Progress
 
 
 class Kind(StrEnum):
@@ -29,8 +33,11 @@ BUILTIN: dict[Kind, dict[str, str]] = {
         "fixed": "local_llm.budget:Fixed",
     },
     Kind.PREFIX: {},
-    Kind.ENGINE: {},
-    Kind.PROGRESS: {},
+    Kind.ENGINE: {"llama-server": "local_llm.engine:LlamaServer"},
+    Kind.PROGRESS: {
+        "slots": "local_llm.progress:Slots",
+        "log": "local_llm.progress:Log",
+    },
     Kind.RECOGNISER: {},
     Kind.POSTPROCESS: {},
 }
@@ -45,6 +52,8 @@ class Plugins:
     """Instances from code; each one set replaces its seam's config table."""
 
     budget: Budget | None = None
+    engine: Engine | None = None
+    progress: Progress | None = None
 
 
 def resolve(kind: Kind, spec: str) -> Any:

@@ -7,6 +7,8 @@ from pathlib import Path
 import httpx
 
 from local_llm.config import Config
+from local_llm.engine import Launch
+from local_llm.registry import ModelEntry
 
 SLEEPER = ["python3", "-c", "import time; time.sleep(3600)"]
 
@@ -27,8 +29,25 @@ def config(root: Path, idle_s: float = 900) -> Config:
         prefix_min_chars=2048,
         drift_max_distance=0.1,
         fit_margin_gb=3,
-        seams={"budget": {"use": "fixed", "gb": 52}},
+        seams={
+            "budget": {"use": "fixed", "gb": 52},
+            "engine": {"use": "llama-server"},
+            "progress": {"use": "slots"},
+        },
     )
+
+
+class FakeEngine:
+    """Starts a sleeping process in place of llama-server; records each launch."""
+
+    health_path = "/health"
+
+    def __init__(self) -> None:
+        self.started: list[tuple[ModelEntry, int]] = []
+
+    def launch(self, cfg: Config, entry: ModelEntry, port: int) -> Launch:
+        self.started.append((entry, port))
+        return Launch(SLEEPER)
 
 
 class FakeBudget:

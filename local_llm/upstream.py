@@ -51,9 +51,9 @@ class LlamaClient:
         )
         self._rejected_dir = rejected_dir
 
-    async def healthy(self) -> bool:
+    async def healthy(self, path: str = "/health") -> bool:
         try:
-            return (await self._http.get("/health", timeout=3.0)).status_code == httpx.codes.OK
+            return (await self._http.get(path, timeout=3.0)).status_code == httpx.codes.OK
         except httpx.HTTPError:
             return False
 

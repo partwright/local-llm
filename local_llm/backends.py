@@ -14,9 +14,11 @@ from dataclasses import dataclass
 import httpx
 
 from .config import Config, Server
-from .launch import server_params, slots_dir
+from .engine import Engine
+from .launch import server_log, server_params, slots_dir
 from .live import Live
 from .meter import Timing
+from .progress import Progress
 from .registry import ModelEntry, Registry, RegistryError
 from .slots import SlotQueue, SlotStore
 from .speed import SpeedStats
@@ -49,14 +51,16 @@ class Backends:
         cfg: Config,
         registry: Registry,
         speed: SpeedStats,
-        build: Callable[[ModelEntry, int], list[str]],
+        engine: Engine,
+        progress: Progress,
         transport: httpx.AsyncBaseTransport | None = None,
         clock: Callable[[], datetime.time] = lambda: datetime.datetime.now().time(),
     ) -> None:
         self._cfg = cfg
         self._registry = registry
         self._speed = speed
-        self._build = build
+        self._engine = engine
+        self._progress = progress
         self._transport = transport
         self._clock = clock
         self._by_name: dict[str, Backend] = {}
@@ -84,8 +88,8 @@ class Backends:
         folder.mkdir(parents=True, exist_ok=True)  # llama-server will not create it
         store = SlotStore(folder, int(cfg.slot_cache_gb * 2**30))
         supervisor = Supervisor(
-            command=lambda model: self._build(self._ready(model), port),
-            healthy=client.healthy,
+            command=lambda model: self._engine.launch(cfg, self._ready(model), port),
+            healthy=lambda: client.healthy(self._engine.health_path),
             idle_s=server.idle_unload_s,
             log_path=cfg.state / "logs" / f"serve-{name}.out",
             on_stop=slots.forget,
@@ -95,7 +99,7 @@ class Backends:
             params = server_params(server, self._registry.get(name))
             self._speed.record(name, params, streams, timing)
 
-        live = Live(server.slots)
+        live = Live(server.slots, self._progress, server_log(cfg, name))
         turns = Turns(
             client, slots, store, record, cfg.prefix_min_chars, lambda: self.held(name), live
         )

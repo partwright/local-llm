@@ -15,7 +15,7 @@ from local_llm.budget import Fixed
 from local_llm.plugins import Plugins
 from local_llm.prompt import BILLING, NOTE_MARK
 from local_llm.registry import Cutoff, Registry
-from tests.fakes import SLEEPER, FakeHub, FakeLlama, config
+from tests.fakes import FakeEngine, FakeHub, FakeLlama, config
 
 REMOTE = {"X-Forwarded-For": "100.64.0.7"}
 FILES = {"q4/tiny.gguf": b"w" * 64, "engram.gguf_file": b"e" * 16, "mmproj.gguf": b"v" * 8}
@@ -28,7 +28,7 @@ def env(tmp_path: Path) -> Iterator[tuple[TestClient, FakeLlama, str, Path]]:
         config(tmp_path),
         transport=httpx.MockTransport(fake),
         hub_transport=httpx.MockTransport(FakeHub(FILES)),
-        command=lambda entry, port: SLEEPER,
+        plugins=Plugins(engine=FakeEngine()),
     )
     with TestClient(app) as client:
         token = (tmp_path / ".cache" / "token").read_text().strip()
@@ -106,10 +106,9 @@ def test_adding_a_model_estimates_its_memory_and_warns(tmp_path: Path) -> None:
     cfg = replace(config(tmp_path), ctx_per_slot=131072)
     app = create_app(
         cfg,
-        plugins=Plugins(budget=Fixed(gb=1)),
+        plugins=Plugins(budget=Fixed(gb=1), engine=FakeEngine()),
         transport=httpx.MockTransport(FakeLlama()),
         hub_transport=httpx.MockTransport(FakeHub(files)),
-        command=lambda entry, port: SLEEPER,
     )
     with TestClient(app) as client:
         r = client.post(
@@ -247,24 +246,20 @@ def test_effort_set_per_model_reaches_the_server_renamed(env) -> None:
 
 
 def test_flags_set_per_model_reach_its_next_load(tmp_path: Path) -> None:
-    started: list[list[str]] = []
-
-    def command(entry, port: int) -> list[str]:
-        started.append(list(entry.args))
-        return SLEEPER
+    engine = FakeEngine()
 
     app = create_app(
         config(tmp_path),
         transport=httpx.MockTransport(FakeLlama()),
         hub_transport=httpx.MockTransport(FakeHub(FILES)),
-        command=command,
+        plugins=Plugins(engine=engine),
     )
     with TestClient(app) as client:
         add_tiny(client)
         r = client.patch("/admin/models/tiny", json={"args": ["--ctx-checkpoints", "4"]})
         assert r.status_code == 200 and r.json()["args"] == ["--ctx-checkpoints", "4"]
         client.post("/admin/load", json={"model": "tiny"})
-        assert started == [["--ctx-checkpoints", "4"]]
+        assert [e.args for e, _ in engine.started] == [["--ctx-checkpoints", "4"]]
 
 
 def test_loaded_model_cannot_be_deleted_and_cache_clears(env) -> None:
@@ -400,17 +395,14 @@ def add_named(client: TestClient, name: str) -> None:
 def test_each_named_model_runs_beside_a_kept_one(tmp_path: Path) -> None:
     fake = FakeLlama()
     cfg = replace(config(tmp_path), models={"kept": {"keep_loaded": True, "slots": 1}})
-    started: list[tuple[str, int]] = []
 
-    def command(entry, port: int) -> list[str]:
-        started.append((entry.name, port))
-        return SLEEPER
+    engine = FakeEngine()
 
     app = create_app(
         cfg,
         transport=httpx.MockTransport(fake),
         hub_transport=httpx.MockTransport(FakeHub(FILES)),
-        command=command,
+        plugins=Plugins(engine=engine),
         reap_every_s=0.05,
     )
     with TestClient(app) as client:
@@ -429,7 +421,7 @@ def test_each_named_model_runs_beside_a_kept_one(tmp_path: Path) -> None:
         )
         assert sorted(client.get("/health").json()["models"]) == ["kept", "small"]
         assert client.get("/health").json()["loaded"] is False
-        ports = dict(started)
+        ports = {e.name: port for e, port in engine.started}
         assert len(set(ports.values())) == 3
         status = {m["model"]: m for m in client.get("/admin/status").json()}
         assert status["kept"]["kept"] is True and len(status["kept"]["slots"]) == 1

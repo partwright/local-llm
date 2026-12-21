@@ -20,6 +20,10 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
   stops the start.
 - Seams switch implementation by a config `use` table or an instance from code; a platform
   overlay (`--platform mac|android`) sits between `config.toml` and the state's override.
+- The `engine` seam starts each model's server: llama-server with threads, core pinning (a hex
+  mask or the fastest cores from sysfs), `--batch-size`, extra flags and environment from config;
+  the Android overlay carries coderote's phone setup. The `progress` seam reads slot work from
+  `/slots` or the server's log, which also shows a cancelled request.
 - The fit counts KV as llama.cpp allocates it: Gemma's sliding-window layers hold a window, its
   shared layers none, and the header read stops at the architecture's keys (4 MB, not 16).
 - Models, storage and speed through the admin API: pinned Hugging Face revisions, sha256-checked

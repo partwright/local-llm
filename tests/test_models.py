@@ -8,8 +8,8 @@ from pathlib import Path
 import httpx
 import pytest
 
+from local_llm.engine import LlamaServer
 from local_llm.hub import Hub, HubError
-from local_llm.launch import argv
 from local_llm.registry import Capability, ModelEntry, Registry, RegistryError, RemoteFile
 from local_llm.storage import Storage
 from tests.fakes import FakeHub, config
@@ -109,7 +109,7 @@ def test_storage_counts_shared_and_untracked_and_frees_only_own(tmp_path: Path) 
 def test_argv_carries_shard_alias_and_model_args(tmp_path: Path) -> None:
     e = entry("tiny", {"q4/m.gguf": b"x", "e.gguf_file": b"y"}, "e.gguf_file")
     e = ModelEntry(e.name, e.repo, e.revision, e.model, e.shard, ["--temp", "1.0"], e.files)
-    cmd = argv(config(tmp_path), e, 7)
+    cmd = LlamaServer().launch(config(tmp_path), e, 7).argv
     assert cmd[cmd.index("--port") + 1] == "7"
     slots = tmp_path / ".cache" / "slots" / "tiny"
     assert cmd[cmd.index("--slot-save-path") + 1] == str(slots)
@@ -122,7 +122,7 @@ def test_argv_carries_shard_alias_and_model_args(tmp_path: Path) -> None:
     with_projector = ModelEntry(
         e.name, e.repo, e.revision, e.model, None, [], e.files, projector="p.gguf"
     )
-    cmd = argv(config(tmp_path), with_projector, 7)
+    cmd = LlamaServer().launch(config(tmp_path), with_projector, 7).argv
     assert cmd[cmd.index("--mmproj") + 1] == str(folder / "p.gguf")
 
 
@@ -137,7 +137,7 @@ def test_vision_needs_a_projector_flag() -> None:
 def test_a_models_table_overrides_the_server_defaults(tmp_path: Path) -> None:
     cfg = replace(config(tmp_path), models={"tiny": {"slots": 1, "ctx_per_slot": 1024}})
     e = entry("tiny", {"q4/m.gguf": b"x"}, None)
-    cmd = argv(cfg, e, 7)
+    cmd = LlamaServer().launch(cfg, e, 7).argv
     assert cmd[cmd.index("--parallel") + 1] == "1"
     assert cmd[cmd.index("--ctx-size") + 1] == "1024"
     assert cfg.server("other").slots == 2

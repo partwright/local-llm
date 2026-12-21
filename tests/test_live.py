@@ -2,10 +2,12 @@
 runs there."""
 
 import asyncio
+from pathlib import Path
 from typing import Any
 
 from local_llm.live import Live, State, Work
 from local_llm.meter import Meter
+from local_llm.progress import Slots
 
 
 class Clock:
@@ -41,7 +43,7 @@ def busy(i: int, cached: int, processed: int, decoded: int) -> dict[str, Any]:
 
 def test_prefill_percent_and_rate_decode_rate_and_the_queue() -> None:
     clock = Clock()
-    live = Live(3, clock)
+    live = Live(3, Slots(), Path("unused"), clock)
     prefill = live.start(0, Work.TURN, "aaaaaaaaaaaa.bin", State.QUEUED)
     prefill.count = ("/v1/messages/count_tokens", {})
     decode = live.start(1, Work.TURN, "bbbbbbbb.bin", State.QUEUED)
@@ -63,7 +65,7 @@ def test_prefill_percent_and_rate_decode_rate_and_the_queue() -> None:
 
 def test_proxy_phases_win_and_a_request_not_started_is_queued() -> None:
     clock = Clock()
-    live = Live(2, clock)
+    live = Live(2, Slots(), Path("unused"), clock)
     live.start(0, Work.TURN, "k.bin", State.RESTORING)
     live.start(1, Work.PREFIX, "prefix-x.bin", State.QUEUED)
     server = Server([busy(0, 10, 10, 0), {"id": 1, "is_processing": False}])

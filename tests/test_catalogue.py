@@ -21,8 +21,9 @@ from local_llm.catalogue import (
 )
 from local_llm.config import Config
 from local_llm.hub import Hub, HubError
+from local_llm.plugins import Plugins
 from local_llm.registry import RemoteFile
-from tests.fakes import SLEEPER, FakeHub, FakeLlama, config
+from tests.fakes import FakeEngine, FakeHub, FakeLlama, config
 
 ROOT = Path(__file__).resolve().parent.parent
 COMMIT = "c0ffee" + "0" * 34
@@ -129,7 +130,7 @@ def client(tmp_path: Path, fake_hub: FakeHub, vetted: Path | None = None) -> Tes
         cfg,
         transport=httpx.MockTransport(FakeLlama()),
         hub_transport=httpx.MockTransport(fake_hub),
-        command=lambda entry, port: SLEEPER,
+        plugins=Plugins(engine=FakeEngine()),
     )
     return TestClient(app)
 

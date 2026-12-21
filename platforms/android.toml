@@ -9,3 +9,20 @@ share = 0.4
 [catalogue]
 # The models offered on the phone: small ones that fit beside the OS, and Qwen4 streamed from flash.
 vetted = "platforms/catalogue/android.toml"
+
+[engine]
+# coderote's measured setup on the S26 Ultra: 4 threads pinned to the top-clocked cores (cpu6-7 at
+# 4.74 GHz, then cpu0-1: 0xc3), where more threads only split the same cores.
+threads = 4
+cpu_mask = "fastest"
+cpu_strict = true
+# A cancel lands within 512 tokens: at 2048 a cancelled 35B prefill ran on for 25 min.
+batch_size = 512
+# Tool calls need the model's own chat template; nobody opens the server's web page.
+args = ["--jinja", "--no-webui"]
+
+[engine.env]
+# Every thread may take the SME unit, which KleidiAI caps at one where it cannot count units; the
+# total says no thread runs past it, so it skips a second, i8mm copy of Q8 weights. Equal threads.
+GGML_KLEIDIAI_SME = "4"
+GGML_TOTAL_THREADS = "4"
