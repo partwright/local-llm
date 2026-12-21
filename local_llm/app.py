@@ -90,6 +90,9 @@ class AddModel(BaseModel):
 
 class UpdateModel(BaseModel):
     effort: dict[str, str] | None = Field(None, description=EFFORT_HELP)
+    args: list[str] | None = Field(
+        None, description="Its llama-server flags in place of the old ones, from its next load"
+    )
     projector: str | None = Field(None, description=PROJECTOR_HELP)
     cutoff: CutoffIn | None = None
 
@@ -374,7 +377,7 @@ def create_app(
 
     @admin.patch(
         "/models/{name}",
-        summary="Set how client effort maps to the model's own, its cutoff, or an image encoder",
+        summary="Set how client effort maps to the model's own, its flags, cutoff or image encoder",
     )
     async def update_model(name: str, req: UpdateModel) -> ModelView:
         try:
@@ -383,6 +386,9 @@ def create_app(
             raise HTTPException(status_code=404, detail=str(e)) from e
         if req.effort is not None:
             entry = await registry.set_effort(name, req.effort)
+        if req.args is not None:
+            entry = await registry.set_args(name, req.args)
+            log.info("model %s: flags %s, from its next load", name, req.args)
         if req.cutoff is not None:
             entry = await registry.set_cutoff(name, Cutoff(**req.cutoff.model_dump()))
         if req.projector is not None and req.projector != entry.projector:

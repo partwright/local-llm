@@ -243,6 +243,27 @@ def test_effort_set_per_model_reaches_the_server_renamed(env) -> None:
     assert '"medium": "high"' in (root / ".cache" / "models.json").read_text()
 
 
+def test_flags_set_per_model_reach_its_next_load(tmp_path: Path) -> None:
+    started: list[list[str]] = []
+
+    def command(entry, port: int) -> list[str]:
+        started.append(list(entry.args))
+        return SLEEPER
+
+    app = create_app(
+        config(tmp_path),
+        transport=httpx.MockTransport(FakeLlama()),
+        hub_transport=httpx.MockTransport(FakeHub(FILES)),
+        command=command,
+    )
+    with TestClient(app) as client:
+        add_tiny(client)
+        r = client.patch("/admin/models/tiny", json={"args": ["--ctx-checkpoints", "4"]})
+        assert r.status_code == 200 and r.json()["args"] == ["--ctx-checkpoints", "4"]
+        client.post("/admin/load", json={"model": "tiny"})
+        assert started == [["--ctx-checkpoints", "4"]]
+
+
 def test_loaded_model_cannot_be_deleted_and_cache_clears(env) -> None:
     client, _, _, root = env
     add_tiny(client)

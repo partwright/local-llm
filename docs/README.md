@@ -30,7 +30,8 @@ optional `projector` and llama-server flags; the Qwen4 entries are in `GET /admi
 the `capabilities` llama-server gives it. The projector is the image encoder llama.cpp keeps out of
 the model GGUF (`mmproj-F16.gguf`, 0.9 GB for Qwen4), loaded with `--mmproj`: without it the model
 reads text only, whatever its card says, and an image gets a 500. `PATCH /admin/models/<name>` with
-`{"projector": "..."}` adds one to a registered model; only the new file downloads; `{"cutoff":
+`{"projector": "..."}` adds one to a registered model; only the new file downloads; `{"args": [...]}` replaces its llama-server flags from its next
+load; `{"cutoff":
 {"earliest", "latest", "basis"}}` records the training cutoff. `config.toml` sets the default model,
 slots, context, KV type, idle unload (15 min) and the slot cache budget, and each model's own values
 under `[models.<name>]`; a `config.toml` in the state directory overrides it key by key and survives

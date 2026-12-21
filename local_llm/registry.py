@@ -123,6 +123,13 @@ class Registry:
             self._save()
             return entry
 
+    async def set_args(self, name: str, args: list[str]) -> ModelEntry:
+        async with self._lock:
+            entry = replace(self.get(name), args=args)
+            self._entries[name] = entry
+            self._save()
+            return entry
+
     async def set_cutoff(self, name: str, cutoff: Cutoff) -> ModelEntry:
         async with self._lock:
             entry = replace(self.get(name), cutoff=cutoff)
