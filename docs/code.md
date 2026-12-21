@@ -21,6 +21,7 @@ One responsibility a module in `local_llm/`; `app.py` only wires them into route
 | `gguf.py`, `fit.py`                     | a GGUF header; KV per layer kind (full, window, shared, recurrent); fit to budget |
 | `plugins.py`                            | seams: a config `use` table or a code instance picks each one's implementation    |
 | `budget.py`                             | the `budget` seam: Metal's working set, a share of `MemTotal`, or a fixed size    |
+| `asr/wordfix.py`, `asr/listed.py`       | the `wordfix` postprocess: the replacement list, its matching, line-by-line edits |
 | `storage.py`                            | disk use and removal                                                              |
 | `meter.py`, `speed.py`                  | timings of one reply; the log and its summaries                                   |
 | `auth.py`, `config.py`                  | the token rule; `config.toml` under its platform overlay and the state's override |

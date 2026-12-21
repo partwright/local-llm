@@ -1,0 +1,42 @@
+# The replacement list :wordfix runs over every recogniser's text: what the owner says, in their
+# spelling. `Canonical = heard | heard`; a heard form also matches with a Russian case ending.
+
+# Names
+Coderote = кодрот | квадрот | код рот
+Herdr = хердр | хердер
+GigaAM = гига | гигам
+Claude = клауде | клаудия | клод
+Claude Code = кладкод | клауд код | клод код
+CLAUDE.md = клауде мд
+ds-mobile = дс мобайл
+TinyASR = тайни асер | tiny acer
+JetBrains Mono = джет брейнс моно
+Tailscale = тейл скейл | тейлскейл
+ANDROID_HOME = андроид хоум
+MCP = эм си пи
+
+# Terms
+action keyboard = экшн кейборд | экшн-клавиатура | экшн клавиатура
+action = экшн | экшен
+floating = флоутинг | флотинг | флоатинг
+drawer = дровер
+application drawer = аппликейшн дровер
+listening widget = листенинг виджет
+worktree = ворктри | ворктрии
+merge = мерч | мердж
+keybindings = ки байндингс
+XML = иксемель | иксемеле
+TUI = туи
+UI = юай
+view = вью
+tint = тинт
+Esc = эск
+Escape = эскейп
+Enter = энтер
+shell = шелл
+dropdown = дропдаун | дроп-даун
+long tap = лонг-тап | лонг тап
+slash command = слэш-команда | слеш-команда
+working dir = воркин дирк | воркинг дир
+abc = тбц | тб ц
+partwright = парт врайт | парт райт | партврайт

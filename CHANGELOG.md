@@ -45,4 +45,7 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
 - Starts at login; tailnet callers need the token.
 - An HTTP conformance suite (`partlab rig local-llm conformance`) runs against a live server, Mac
   or phone, and marks what today's coderote gate lacks as expected failures.
+- The `wordfix` postprocess, ported from coderote with identical output on 4000 generated lines:
+  the replacement list's mishearings, case endings and sound-alikes become the owner's spelling;
+  the list is the owner's copy in the state, the seed until then, edited one line at a time.
 - Not yet: the relay needs a live kubectl login.
