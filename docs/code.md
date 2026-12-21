@@ -2,22 +2,22 @@
 
 One responsibility a module in `local_llm/`; `app.py` only wires them into routes.
 
-| module | owns |
-|---|---|
-| `supervisor.py` | the llama-server process: load on demand, idle unload, never under a request |
-| `launch.py` | its command line for a model, and the parameters speed is keyed by |
-| `turns.py` | one generation on a slot: restore, stream, save, report timing |
-| `slots.py` | the slot queue with affinity, and the state files on SSD |
-| `live.py` | what each slot does right now, for `/admin/status` |
-| `upstream.py` | HTTP to llama-server |
-| `conversation.py` | which conversation a request continues; Responses reshaping |
-| `prefix.py` | a request's lead as llama-server renders it, its chain, its exact rendered prefix |
-| `prompt.py` | Claude's system prompt by rules per client version, drift and its report |
-| `registry.py`, `hub.py`, `downloads.py` | the model list, Hugging Face, background downloads |
-| `gguf.py`, `fit.py` | a GGUF header; whether a model fits the GPU's working set |
-| `storage.py` | disk use and removal |
-| `meter.py`, `speed.py` | timings of one reply; the log and its summaries |
-| `auth.py`, `config.py` | the token rule; `config.toml` |
+| module                                  | owns                                                                              |
+|-----------------------------------------|-----------------------------------------------------------------------------------|
+| `supervisor.py`                         | the llama-server process: load on demand, idle unload, never under a request      |
+| `launch.py`                             | its command line for a model, and the parameters speed is keyed by                |
+| `turns.py`                              | one generation on a slot: restore, stream, save, report timing                    |
+| `slots.py`                              | the slot queue with affinity, and the state files on SSD                          |
+| `live.py`                               | what each slot does right now, for `/admin/status`                                |
+| `upstream.py`                           | HTTP to llama-server                                                              |
+| `conversation.py`                       | which conversation a request continues; Responses reshaping                       |
+| `prefix.py`                             | a request's lead as llama-server renders it, its chain, its exact rendered prefix |
+| `prompt.py`                             | Claude's system prompt by rules per client version, drift and its report          |
+| `registry.py`, `hub.py`, `downloads.py` | the model list, Hugging Face, background downloads                                |
+| `gguf.py`, `fit.py`                     | a GGUF header; whether a model fits the GPU's working set                         |
+| `storage.py`                            | disk use and removal                                                              |
+| `meter.py`, `speed.py`                  | timings of one reply; the log and its summaries                                   |
+| `auth.py`, `config.py`                  | the token rule; `config.toml`                                                     |
 
 - Async throughout (FastAPI on uvicorn, httpx): FastAPI because the route table also yields the
   OpenAPI schema and the public index, and the MCP SDK mounts into the same Starlette app.
@@ -25,5 +25,5 @@ One responsibility a module in `local_llm/`; `app.py` only wires them into route
   test. `tools/prompt_rules.py` refreshes a prompt rules file from a request. `tools/therm.sh`
   prints thermal pressure, GPU residency and power every 10 s (sudo).
 - **State**, `~/.config/partlab/local-llm/` (the lab's per-project path; `--state` moves it):
-  `models/`, `models.json`, `slots/`, `speed.json`, `logs/`, `token`, the optional
-  `config.toml`. The app holds no state, so a deploy replaces it whole.
+  `models/`, `models.json`, `slots/`, `speed.json`, `logs/`, `token`, the optional `config.toml`.
+  The app holds no state, so a deploy replaces it whole.

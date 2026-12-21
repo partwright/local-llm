@@ -5,35 +5,34 @@
   mmapped from SSD and fits beside Q8 weights, but every layer's row gather becomes a CPU round
   trip: 10 tok/s a sequence, GPU 0-25% busy. On the GPU, 48 tok/s. Q8 weights plus the engram
   overflow the Metal working set; Q4 plus the IQ4_NL engram fit at 27 GB resident.
-- **Few slots, many clients.** An agent spends much of its wall clock in tools, so a slot per
-  client idles; a stateless slot per turn re-prefills the whole context every turn (under Ollama
-  every trial timed out on that). The proxy keys a conversation by its system prompt and first
-  user message, waits for a free slot, restores the conversation's slot file unless the slot
-  still holds it, pins `id_slot`, streams the reply, and saves the state back. 7.5k tokens save
-  in 0.3 s and restore in 0.08 s against 13 s of prefill; Qwen4's recurrent layers restore too.
-  Files are LRU-evicted past `slot_cache_gb` (40); an evicted conversation pays one cold prefill.
+- **Few slots, many clients.** An agent spends much of its wall clock in tools, so a slot per client
+  idles; a stateless slot per turn re-prefills the whole context every turn (under Ollama every
+  trial timed out on that). The proxy keys a conversation by its system prompt and first user
+  message, waits for a free slot, restores the conversation's slot file unless the slot still holds
+  it, pins `id_slot`, streams the reply, and saves the state back. 7.5k tokens save in 0.3 s and
+  restore in 0.08 s against 13 s of prefill; Qwen4's recurrent layers restore too. Files are
+  LRU-evicted past `slot_cache_gb` (40); an evicted conversation pays one cold prefill.
 - **A new conversation starts from a prefix snapshot at an exact boundary.** Clients repeat tools
-  and system prompt in every session; Qwen4's recurrent state is reusable only where it ends on
-  a token boundary the new prompt shares, so the proxy finds that boundary through
-  `/apply-template` and saves the lead once. The second conversation on a 32,802-token lead read
-  14 tokens, 0.71 s: [design-prefix.md](design-prefix.md).
+  and system prompt in every session; Qwen4's recurrent state is reusable only where it ends on a
+  token boundary the new prompt shares, so the proxy finds that boundary through `/apply-template`
+  and saves the lead once. The second conversation on a 32,802-token lead read 14 tokens, 0.71 s:
+  [design-prefix.md](design-prefix.md).
 - **Two slots, not three.** Decode is one shared GPU budget split across slots:
 
-  | streams | tok/s a stream | context |
-  |---|---|---|
-  | 1 | 43-48 | short |
-  | 2 | 33 | short |
-  | 2 | 21.7 | agent turns, 20-128k |
-  | 3 | 14.4 | agent turns, 20-96k |
+  | streams | tok/s a stream | context              |
+  |---------|----------------|----------------------|
+  | 1       | 43-48          | short                |
+  | 2       | 33             | short                |
+  | 2       | 21.7           | agent turns, 20-128k |
+  | 3       | 14.4           | agent turns, 20-96k  |
 
   Aggregate barely moves, so a third slot only makes every turn slower; with effort `high` single
   turns of 10k+ tokens are common, and two such turns lock two slots. Three clients on two slots
   kept the slot queue at 10-50 s in an agent run.
-- **q8 KV at 128k a slot.** KV is 20 KiB a token in f16 (10 of 40 layers attend, the rest is a
-  60 MiB recurrent state), so q8 halves it and 2 x 128k fits beside the weights. 96k slots
-  overflowed: opencode prompts reach 100k+, and llama-server answers 400 "exceeds the available
-  context size", which opencode reports as `ApiRateLimitError`. Even 128k overflowed once
-  (131,645 tokens).
+- **q8 KV at 128k a slot.** KV is 20 KiB a token in f16 (10 of 40 layers attend, the rest is a 60
+  MiB recurrent state), so q8 halves it and 2 x 128k fits beside the weights. 96k slots overflowed:
+  opencode prompts reach 100k+, and llama-server answers 400 "exceeds the available context size",
+  which opencode reports as `ApiRateLimitError`. Even 128k overflowed once (131,645 tokens).
 - **Prefill starves decode.** Prefill runs at ~380 tok/s in 2048-token chunks, and while a chunk
   runs the other slot's decode waits; a wave of cold starts after a restart or a slot wipe is slow
   even when every later turn is warm.
@@ -43,14 +42,14 @@
 - **The proxy reshapes Responses input.** llama-server's `/v1/responses` takes content only as an
   array of parts; opencode sends plain strings, untyped assistant messages and empty reasoning
   items. A request llama-server still rejects is kept in `logs/rejected_<time>_<code>.json`.
-- **`/claude` reshapes Claude Code's Messages.** Its ToolSearch answers with `tool_reference`
-  parts, which Anthropic's API expands into the tool; llama-server passes them to the chat
-  template, and Qwen4's raises a 500 on any part but text and media. Desktop retried one such
-  request 13 times in 14 minutes. The client already adds the loaded tool to `tools`, so the
-  route sends each part as `Tool <name> loaded.`; other `/claude/<path>` calls go to `/<path>`. A
-  separate route keeps `/v1/messages` llama-server's own.
-- **`/claude` rewrites Claude's system prompt by rules per client version**, so a prefix
-  snapshot can form and the model reads its own name and the owner's rules:
+- **`/claude` reshapes Claude Code's Messages.** Its ToolSearch answers with `tool_reference` parts,
+  which Anthropic's API expands into the tool; llama-server passes them to the chat template, and
+  Qwen4's raises a 500 on any part but text and media. Desktop retried one such request 13 times in
+  14 minutes. The client already adds the loaded tool to `tools`, so the route sends each part as
+  `Tool <name> loaded.`; other `/claude/<path>` calls go to `/<path>`. A separate route keeps
+  `/v1/messages` llama-server's own.
+- **`/claude` rewrites Claude's system prompt by rules per client version**, so a prefix snapshot
+  can form and the model reads its own name and the owner's rules:
   [design-prompt.md](design-prompt.md).
 - **A cutoff is typed into the model entry**, `cutoff` with a month range and its basis, since
   nothing at runtime shows it. Qwen publishes none for Qwen4 (checked 2026-12-14): estimates ran

@@ -8,8 +8,8 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
 - One endpoint for OpenAI Chat, Responses and Anthropic Messages; the model loads on the first
   request and unloads after 15 idle minutes.
 - Two slots shared by many clients: a conversation's slot state is saved to SSD and restored, so a
-  returning agent skips the prefill; a new one starts from a saved lead or shared prefix cut at
-  an exact template boundary, saved on the first conversation.
+  returning agent skips the prefill; a new one starts from a saved lead or shared prefix cut at an
+  exact template boundary, saved on the first conversation.
 - `GET /admin/status` shows each slot live (restoring, prefilling with percent and rate, decoding
   with rate, saving) and the queue for a slot.
 - Adding a model warns when weights, KV cache and a margin pass the Metal working set.
@@ -18,12 +18,12 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
 - Images: each Qwen4 entry loads its vision projector (`--mmproj`), and each model reports its
   capabilities as llama-server runs it.
 - `/claude` rewrites Claude's system prompt by rules per client version (Desktop's 23% shorter,
-  Qwen4's own identity and cutoff, the owner's personalization and context, filled in at build,
-  in place of the sections they contradict, its own name in place of Claude's, no instructions
-  for the tools claude-local disables) by section and by regex edit, and reports drift in the
-  reply and `GET /admin/prompt`.
+  Qwen4's own identity and cutoff, the owner's personalization and context, filled in at build, in
+  place of the sections they contradict, its own name in place of Claude's, no instructions for the
+  tools claude-local disables) by section and by regex edit, and reports drift in the reply and `GET
+  /admin/prompt`.
 - Each model entry can carry its training cutoff, a month range with its basis.
-- Ships as one self-contained LocalLLM.app (Python, packages, llama.cpp b12977) with
-  `partlab deploy local-llm:work`; state stays in `~/.config/partlab/local-llm/`.
+- Ships as one self-contained LocalLLM.app (Python, packages, llama.cpp b12977) with `partlab deploy
+  local-llm:work`; state stays in `~/.config/partlab/local-llm/`.
 - Starts at login; tailnet callers need the token.
 - Not yet: the relay needs a live kubectl login.

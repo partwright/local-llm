@@ -1,9 +1,9 @@
 # local-llm
 
-Qwen4-35B-A3B on a MacBook Pro M2 Max (64 GB) under llama.cpp's `llama-server`, shared by many
-agent clients through a slot proxy, optionally reachable from Kubernetes pods through a reverse
-tunnel. Built to serve opencode sandboxes as an eval arm; nothing in it is opencode-only except
-the Responses-API reshaping in the proxy.
+Qwen4-35B-A3B on a MacBook Pro M2 Max (64 GB) under llama.cpp's `llama-server`, shared by many agent
+clients through a slot proxy, optionally reachable from Kubernetes pods through a reverse tunnel.
+Built to serve opencode sandboxes as an eval arm; nothing in it is opencode-only except the
+Responses-API reshaping in the proxy.
 
 ```
 tailnet devices ──► tailscale serve :443 ──┐  (token required)
@@ -40,10 +40,10 @@ type invalidates the slot files: `DELETE /admin/cache`.
 ## Endpoints
 
 `GET /` lists every endpoint, whether it needs the token, and the token rule, without a token;
-`/openapi.json` and `/docs` describe the same routes, from the same route table. Generation
-paths (OpenAI, Responses, Anthropic Messages) run on a slot restored from SSD; the first request
-loads the default model (seconds when the files are in the page cache, longer cold); any other
-path is forwarded to llama-server as is.
+`/openapi.json` and `/docs` describe the same routes, from the same route table. Generation paths
+(OpenAI, Responses, Anthropic Messages) run on a slot restored from SSD; the first request loads the
+default model (seconds when the files are in the page cache, longer cold); any other path is
+forwarded to llama-server as is.
 
 - **Adding a model estimates its memory** from the model file's GGUF header, read from the hub
   before the download (Qwen4's is 10.9 MB with its vocabulary): KV per token is attention layers
@@ -51,32 +51,33 @@ path is forwarded to llama-server as is.
   bytes, times slots and context, plus every weight file and `[fit] margin_gb`, against Metal's
   `recommendedMaxWorkingSetSize` or `[fit] working_set_gb`. Past it, the reply's `fit.warning` and
   the log say so; the model is added anyway. Qwen4's header gives 20 KiB a token in f16, as
-  [design.md](design.md) has it; `qwen4-q4` comes to 40.2 GiB of 51.8, while `qwen4-q8` warns at 64.5
-  although it runs, since its engram stays on the CPU and the estimate counts it as GPU memory.
-- **Models** live in `models.json`, which only the proxy writes (atomically; a hand edit
-  while it runs is lost). Adding one pins the revision to its commit and downloads in the
-  background, resuming after a restart; a file counts once its sha256 matches the hub's, since a
-  download of the right size was corrupt twice. Deleting one removes the files no other model
-  uses; a loaded model must be unloaded first.
-- **Status** (`GET /admin/status`) shows each slot live: restoring, queued (sent, not yet started
-  by llama-server), prefilling with percent and tokens/s, decoding with tokens/s, saving, or idle,
-  and whether it runs a turn or a prefix; plus the turns waiting for a slot. The proxy's own phase
-  comes from its turns; the rest from llama-server's `/slots` (`n_prompt_tokens`,
+  [design.md](design.md) has it; `qwen4-q4` comes to 40.2 GiB of 51.8, while `qwen4-q8` warns
+  at 64.5 although it runs, since its engram stays on the CPU and the estimate counts it as GPU
+  memory.
+- **Models** live in `models.json`, which only the proxy writes (atomically; a hand edit while it
+  runs is lost). Adding one pins the revision to its commit and downloads in the background,
+  resuming after a restart; a file counts once its sha256 matches the hub's, since a download of the
+  right size was corrupt twice. Deleting one removes the files no other model uses; a loaded model
+  must be unloaded first.
+- **Status** (`GET /admin/status`) shows each slot live: restoring, queued (sent, not yet started by
+  llama-server), prefilling with percent and tokens/s, decoding with tokens/s, saving, or idle, and
+  whether it runs a turn or a prefix; plus the turns waiting for a slot. The proxy's own phase comes
+  from its turns; the rest from llama-server's `/slots` (`n_prompt_tokens`,
   `n_prompt_tokens_processed`, `n_decoded` at b12977, no timings), asked only while loaded. The
   prompt's total is counted once a turn on demand through llama-server's `input_tokens` and
-  `count_tokens` routes; rates run from when the request was sent and from the first streamed
-  token, so a non-streamed turn shows no decode rate. llama-server answers `/slots` between prompt
-  batches, so the call can wait one batch.
+  `count_tokens` routes; rates run from when the request was sent and from the first streamed token,
+  so a non-streamed turn shows no decode rate. llama-server answers `/slots` between prompt batches,
+  so the call can wait one batch.
 - **Storage** reports disk per model, weight files no model claims, and the slot cache, which
   `DELETE /admin/cache` empties (refused while a turn runs, since a turn may be restoring).
 - **Speed** comes from llama-server's `timings` (every streamed reply and non-streamed Chat and
-  Messages); a non-streamed Responses reply has none, so the proxy times the stream itself
-  (first delta, last chunk) and marks the group `measured`. Turns are reduced as they finish
-  into token and time sums per model, server parameters (slots, context, KV type, flags),
-  source, peak concurrent streams and context bucket: `speed.json` is that dict,
-  replaced atomically after each turn. Sums make adding a turn exact and a rate total tokens
-  over total time; a mean of per-turn rates would weigh a 10-token reply like a 10k-token one.
-  The price: history cannot be regrouped and per-turn spread is gone.
+  Messages); a non-streamed Responses reply has none, so the proxy times the stream itself (first
+  delta, last chunk) and marks the group `measured`. Turns are reduced as they finish into token and
+  time sums per model, server parameters (slots, context, KV type, flags), source, peak concurrent
+  streams and context bucket: `speed.json` is that dict, replaced atomically after each turn. Sums
+  make adding a turn exact and a rate total tokens over total time; a mean of per-turn rates would
+  weigh a 10-token reply like a 10k-token one. The price: history cannot be regrouped and per-turn
+  spread is gone.
 
 **Access.** The proxy listens on loopback only. `tailscale serve` publishes it to tailnet devices as
 `https://<machine>.<tailnet>.ts.net`, never to the internet (that would be funnel) or the LAN.
@@ -89,15 +90,15 @@ Code and Desktop at `<URL>/claude` ([design](design.md)). Claude Desktop ignores
 ## Deploy
 
 `ship.sh` builds with `dist.sh` and rsyncs over ssh to the `day` alias (user and key in
-`~/.ssh/config`); the app's own `install.sh` signs it ad hoc, writes the LaunchAgents, restarts
-the proxy and waits for `/health`. A host gets an app, never a checkout: nothing to `uv sync`, no
+`~/.ssh/config`); the app's own `install.sh` signs it ad hoc, writes the LaunchAgents, restarts the
+proxy and waits for `/health`. A host gets an app, never a checkout: nothing to `uv sync`, no
 Homebrew llama.cpp to upgrade under the measurements.
 
 - **Inside LocalLLM.app** (~97 MB): uv's standalone CPython 3.14 without tkinter, idle and tests;
-  the locked runtime packages under `Resources/app/site`; the proxy, compiled at build since the
-  app must not write into itself; llama.cpp's own macOS release at `b12977`, the build every
-  number here was measured on, whose dylibs load through `@loader_path`. Without a bundled
-  server (a checkout run), the proxy takes `llama-server` from `PATH`.
+  the locked runtime packages under `Resources/app/site`; the proxy, compiled at build since the app
+  must not write into itself; llama.cpp's own macOS release at `b12977`, the build every number here
+  was measured on, whose dylibs load through `@loader_path`. Without a bundled server (a checkout
+  run), the proxy takes `llama-server` from `PATH`.
 - **The host needs** arm64 macOS, Tailscale.app and ssh login. `install.sh uninstall` removes the
   agents and the tailnet route, never the state.
 - `CFBundleVersion` names the commit (`-dirty` for uncommitted builds) and the llama.cpp build.

@@ -13,5 +13,5 @@
   llama-server's `/slots`
 
 26.12.21 · impact: low · effort: 1h
-- ✅ 🧮 Memory-fit warning on model add: weights + GGUF-header KV per token x context, against the Metal
-  working set
+- ✅ 🧮 Memory-fit warning on model add: weights + GGUF-header KV per token x context, against the
+  Metal working set
