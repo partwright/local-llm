@@ -7,7 +7,7 @@ from typing import ClassVar
 
 import httpx
 
-from local_llm.asr.protocols import Fixed, Samples, Span
+from local_llm.asr.protocols import Fixed, Samples, Span, Word
 from local_llm.config import Config
 from local_llm.engine import Launch
 from local_llm.registry import ModelEntry
@@ -228,6 +228,32 @@ class Heard:
 
     def close(self) -> None:
         self.closed = True
+
+
+class Saying:
+    """A recogniser that hears `says`, a space-separated text, every word at `logp`; its frames
+    are only counted."""
+
+    def __init__(self, says: str = "", logp: float = 0.0) -> None:
+        self.says, self.logp = says, logp
+
+    def start(self, words: tuple[str, ...] = ()) -> "Said":
+        return Said([Word(w, i, i + 1, self.logp) for i, w in enumerate(self.says.split())])
+
+    def close(self) -> None:
+        pass
+
+
+class Said(Heard):
+    def __init__(self, words: list[Word]) -> None:
+        super().__init__("")
+        self._words = tuple(words)
+
+    def finish(self) -> str:
+        return " ".join(w.text for w in self._words)
+
+    def words(self) -> tuple[Word, ...]:
+        return self._words
 
 
 class Upper:

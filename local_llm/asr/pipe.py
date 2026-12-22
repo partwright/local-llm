@@ -5,17 +5,22 @@ samples) and a line out, the whole text so far; a count of 0 ends the audio."""
 
 from __future__ import annotations
 
+import json
 import logging
 import shutil
 import struct
 import subprocess
 import sys
+from pathlib import Path
 
 from .models import ModelFiles
-from .protocols import Samples
+from .protocols import Samples, Word
 
 log = logging.getLogger(__name__)
 READY = "ready"
+WORDS = "words"  # the helper's last argument: a JSON line of words after the end's text
+# A relative `command` lies here: the repository in development, Resources/app in the bundle.
+APP = Path(__file__).resolve().parents[2]
 EXIT_WAIT_S = 2.0
 COUNT = struct.Struct("<I")
 
@@ -26,7 +31,9 @@ class PipeError(RuntimeError):
 
 class Pipe:
     """argv: `command`, the model's files in their pinned order, `languages` comma-joined,
-    `start`, `threads` (tinyasr-pipe's ASR VAD LANGS START THREADS)."""
+    `start`, `threads`, and with `words` the argument asking for them (tinyasr-pipe's ASR VAD LANGS
+    START THREADS [words]); a helper built before it takes five. A relative
+    `command` with a slash lies under the app folder; a bare name is looked up on PATH."""
 
     def __init__(
         self,
@@ -35,21 +42,27 @@ class Pipe:
         languages: list[str] | tuple[str, ...] = (),
         start: str = "",
         threads: int = 2,
+        words: bool = True,
     ) -> None:
         self.model = model
         self.command = command
         self.languages = ",".join(languages)
         self.start_language = start
         self.threads = threads
+        self.words = words
 
     def argv(self) -> list[str]:
         if not self.command:
             raise PipeError("pipe recogniser: no `command` set for its helper")
-        found = shutil.which(self.command)
+        command = self.command
+        if "/" in command and not Path(command).is_absolute():
+            command = str(APP / command)
+        found = shutil.which(command)
         if found is None:
             raise PipeError(f"pipe recogniser: no helper at {self.command}")
         paths = [str(p) for p in self.model.paths()]
-        return [found, *paths, self.languages, self.start_language, str(self.threads)]
+        tail = [WORDS] if self.words else []
+        return [found, *paths, self.languages, self.start_language, str(self.threads), *tail]
 
     def start(self, words: tuple[str, ...] = ()) -> Piped:
         """The helper loads its model while frames queue; `words` it cannot use."""
@@ -58,7 +71,7 @@ class Pipe:
         proc = subprocess.Popen(
             self.argv(), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
         )
-        piped = Piped(proc)
+        piped = Piped(proc, self.words)
         try:
             first = piped.line()
         except PipeError:
@@ -74,9 +87,11 @@ class Pipe:
 
 
 class Piped:
-    def __init__(self, proc: subprocess.Popen[bytes]) -> None:
+    def __init__(self, proc: subprocess.Popen[bytes], words: bool) -> None:
         self._proc = proc
+        self._want_words = words
         self._last = ""
+        self._words: tuple[Word, ...] = ()
 
     def accept(self, samples: Samples) -> str:
         if not samples:
@@ -88,7 +103,17 @@ class Piped:
     def finish(self) -> str:
         self._send(Samples("f"))
         self._last = self.line()
+        if not self._want_words:
+            return self._last
+        try:
+            listed = json.loads(self.line())
+        except ValueError as e:
+            raise PipeError(f"helper's words line is not JSON: {e}") from e
+        self._words = tuple(Word(w["text"], w["start"], w["end"], w["logp"]) for w in listed)
         return self._last
+
+    def words(self) -> tuple[Word, ...]:
+        return self._words
 
     def close(self) -> None:
         # the helper exits at the end of its input; a closed pipe is that end

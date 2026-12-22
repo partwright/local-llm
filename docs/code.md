@@ -26,6 +26,8 @@ One responsibility a module in `local_llm/`; `app.py` only wires them into route
 | `asr/speech.py`                         | named recognisers: load on demand, idle release; the postprocess chain            |
 | `asr/sherpa.py`, `asr/pieces.py`        | GigaAM through sherpa-onnx with Silero parts; words spelled as hotword pieces     |
 | `asr/pipe.py`                           | a recogniser in a helper process on tinyasr-pipe's protocol                       |
+| `asr/merge.py`                          | two recognisers on one utterance: agreed words, disputes with their chances       |
+| `tinyasr-pipe/`                         | the helper: Rust, tinyasr vendored with `tinyasr.patch`; `build.sh [--phone OUT]` |
 | `asr/models.py`                         | pinned speech models, their downloads into the state's `speech/`                  |
 | `asr/audio.py`, `asr/routes.py`         | frames and WAV files to 16 kHz mono; the stream, transcription and admin routes   |
 | `storage.py`                            | disk use and removal                                                              |
@@ -36,11 +38,10 @@ One responsibility a module in `local_llm/`; `app.py` only wires them into route
   OpenAPI schema and the public index, and the MCP SDK mounts into the same Starlette app.
 - `probes/` need the model: slot restore, an opencode-shaped Responses call, an agent-shaped load
   test, and the [bench](bench.md) of a client's real requests on candidate models.
-  [`conformance/`](../conformance/README.md) is the HTTP suite the Mac and the phone must both
-  pass, run against a live server, outside `check.sh`.
-  `tools/prompt_rules.py` refreshes a prompt rules file from a request. `tools/therm.sh` prints
-  thermal pressure, GPU residency and power every 10 s (sudo); `tools/temps.py` the temperatures
-  once, without sudo.
+  [`conformance/`](../conformance/README.md) is the HTTP suite the Mac and the phone must both pass,
+  run against a live server, outside `check.sh`. `tools/prompt_rules.py` refreshes a prompt rules
+  file from a request. `tools/therm.sh` prints thermal pressure, GPU residency and power every 10 s
+  (sudo); `tools/temps.py` the temperatures once, without sudo.
 - **State**, `~/.config/partlab/local-llm/` (the lab's per-project path; `--state` moves it):
   `models/`, `models.json`, `slots/<model>/`, `speed.json`, `logs/`, `token`, the optional
   `config.toml`. The app holds no state, so a deploy replaces it whole.

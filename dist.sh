@@ -45,6 +45,9 @@ uv export --quiet --frozen --no-dev --extra asr --no-hashes --no-emit-project -o
 uv pip install --quiet --python "$res/python/bin/python3" --target "$res/app/site" \
   -r "$cache/requirements.txt"
 rsync -a --exclude __pycache__ local_llm "$res/app/"
+# tinyasr's helper, which mac.toml's tinyasr recogniser runs as bin/tinyasr-pipe
+tinyasr-pipe/build.sh
+mkdir -p "$res/app/bin" && install -m 755 bin/tinyasr-pipe "$res/app/bin/"
 # the owner's context lives in the lab's private config, so it is filled in here, not shipped
 lab=$(git -C .. rev-parse --show-toplevel)
 PYTHONPATH="$res/app" "$res/python/bin/python3" tools/render_context.py \

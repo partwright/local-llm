@@ -135,5 +135,6 @@ postprocess = [
 #     from greedy to beam search.
 #   use = "pipe": a helper process on tinyasr-pipe's protocol, so a GPL model stays out of this
 #     one. command: the helper; languages: tinyasr's codes, each sentence decoded in every one;
-#     start: the language assumed until the first pick; threads: at most this many.
+#     start: the language assumed until the first pick; threads: at most this many; words: ask
+#     for each word's time and doubt (false for a helper built before they existed).
 #   use = "pkg.mod:Attr": your own class with start(words) -> Utterance and close().

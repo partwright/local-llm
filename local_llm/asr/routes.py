@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 
 from . import listed
 from .audio import AudioError, frame, to_speech
+from .merge import MergeError, Together
 from .models import ModelError, NotDownloaded
 from .protocols import RATE, Fixed, Samples, Utterance
 from .speech import Busy, RecogniserState, Speech, SpeechError, UnknownRecogniser
@@ -31,6 +32,8 @@ log = logging.getLogger(__name__)
 FINISH = "finish"  # the text frame that ends a stream
 FILE_FRAME = RATE  # samples a whole file is fed in, under any helper's frame limit
 JSON, TEXT = "json", "text"
+BOTH = "+"  # a transcription's model "gigaam+tinyasr": the two merged
+PAIR = 2  # recognisers a merge takes
 
 
 class Freed(BaseModel):
@@ -67,6 +70,38 @@ def feed(utterance: Utterance, samples: Samples) -> str:
     return utterance.finish()
 
 
+class Opened:
+    """The utterance a request reads, and each recogniser's own, to hand back at the end."""
+
+    def __init__(self, speech: Speech) -> None:
+        self._speech = speech
+        self.parts: list[tuple[str | None, Utterance]] = []
+        self.utterance: Utterance | None = None
+
+    async def open(self, names: list[str | None], words: tuple[str, ...] = ()) -> Utterance:
+        """One recogniser's utterance, or two merged; a failure hands back what opened."""
+        if len(names) > PAIR:
+            raise MergeError(f"a merge takes {PAIR} recognisers, not {len(names)}")
+        try:
+            for name in names:
+                self.parts.append((name, await self._speech.open(name, words)))
+            if len(self.parts) == 1:
+                self.utterance = self.parts[0][1]
+            else:
+                self.utterance = Together(self.parts[0][1], self.parts[1][1])
+        except BaseException:
+            await self.done()
+            raise
+        return self.utterance
+
+    async def done(self) -> None:
+        if isinstance(self.utterance, Together):
+            await asyncio.to_thread(self.utterance.close)
+        for name, utterance in self.parts:
+            await self._speech.done(name, utterance)
+        self.parts = []
+
+
 def router(speech: Speech, guard: Any) -> APIRouter:
     """Routes over `speech`; `guard` is the token dependency."""
     api = APIRouter(tags=["speech"], dependencies=[guard])
@@ -74,24 +109,27 @@ def router(speech: Speech, guard: Any) -> APIRouter:
     @api.websocket("/v1/audio/stream")
     async def stream(
         ws: WebSocket,
-        recogniser: str | None = None,
+        recogniser: Annotated[list[str] | None, Query()] = None,
         word: Annotated[list[str] | None, Query()] = None,
     ) -> None:
         """Binary frames of f32 LE mono 16 kHz in; per frame, the whole text so far as JSON
         {text, done, spans}; the text frame `finish` ends with done; an error is a JSON
-        {error} and a close."""
+        {error} and a close. Two `recogniser`s: the first's text until the end, then both
+        merged."""
         await ws.accept()
+        opened = Opened(speech)
+        names: list[str | None] = list(recogniser or [None])
         try:
-            utterance = await speech.open(recogniser, tuple(word or ()))
-        except (UnknownRecogniser, NotDownloaded) as e:
+            utterance = await opened.open(names, tuple(word or ()))
+        except (UnknownRecogniser, NotDownloaded, MergeError) as e:
             return await fail(ws, str(e), status.WS_1008_POLICY_VIOLATION)
         except Exception as e:  # a library's load failure: the client hears why
-            log.exception("recogniser %s failed to start", recogniser)
+            log.exception("recogniser %s failed to start", names)
             return await fail(ws, f"recogniser failed to start: {e}", status.WS_1011_INTERNAL_ERROR)
         try:
             await run(ws, utterance)
         finally:
-            await asyncio.shield(speech.done(recogniser, utterance))
+            await asyncio.shield(opened.done())
 
     async def run(ws: WebSocket, utterance: Utterance) -> None:
         while True:
@@ -136,7 +174,9 @@ def router(speech: Speech, guard: Any) -> APIRouter:
     )
     async def transcribe(
         file: Annotated[UploadFile, File()],
-        model: Annotated[str | None, Form(description="A recogniser's name")] = None,
+        model: Annotated[
+            str | None, Form(description="A recogniser's name, or two joined by + to merge")
+        ] = None,
         response_format: Annotated[str, Form()] = JSON,
     ) -> Transcription | PlainTextResponse:
         if response_format not in (JSON, TEXT):
@@ -145,10 +185,14 @@ def router(speech: Speech, guard: Any) -> APIRouter:
             samples = await asyncio.to_thread(to_speech, await file.read())
         except AudioError as e:
             raise HTTPException(400, str(e)) from e
+        opened = Opened(speech)
+        names: list[str | None] = list(model.split(BOTH)) if model else [None]
         try:
-            utterance = await speech.open(model)
+            utterance = await opened.open(names)
         except UnknownRecogniser as e:
             raise HTTPException(404, str(e)) from e
+        except MergeError as e:
+            raise HTTPException(422, str(e)) from e
         except NotDownloaded as e:
             raise HTTPException(409, str(e)) from e
         try:
@@ -157,7 +201,7 @@ def router(speech: Speech, guard: Any) -> APIRouter:
             log.exception("transcription failed")
             raise HTTPException(503, f"recognition failed: {e}") from e
         finally:
-            await speech.done(model, utterance)
+            await opened.done()
         fixed = speech.fix(text)
         if response_format == TEXT:
             return PlainTextResponse(fixed.text)
