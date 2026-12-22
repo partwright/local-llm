@@ -50,6 +50,17 @@ class Recogniser(Protocol):
     def close(self) -> None: ...
 
 
+@runtime_checkable
+class Lingual(Protocol):
+    """A recogniser whose languages change between utterances: the start one first."""
+
+    def languages(self) -> tuple[str, ...]: ...
+
+    def known_languages(self) -> tuple[str, ...]: ...
+
+    def set_languages(self, codes: tuple[str, ...]) -> None: ...
+
+
 @dataclass(frozen=True)
 class Span:
     """A replaced stretch of the fixed text; `sound`: matched by sound, not a listed form."""

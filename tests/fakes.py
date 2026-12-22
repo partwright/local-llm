@@ -264,3 +264,22 @@ class Upper:
 
     def apply(self, text: str) -> Fixed:
         return Fixed(text.upper(), (Span(0, len(text), text, False),) if text else ())
+
+
+class Lingual(Counting):
+    """A Counting recogniser with tinyasr's en-ru-uk language choice."""
+
+    def __init__(self, state: Path | None = None) -> None:
+        super().__init__(state=state)
+        self.codes: tuple[str, ...] = ("ru",)
+
+    def languages(self) -> tuple[str, ...]:
+        return self.codes
+
+    def known_languages(self) -> tuple[str, ...]:
+        return ("en", "ru", "uk")
+
+    def set_languages(self, codes: tuple[str, ...]) -> None:
+        if not codes or set(codes) - set(self.known_languages()):
+            raise ValueError(f"languages {list(codes)}: one or more of en, ru, uk")
+        self.codes = codes

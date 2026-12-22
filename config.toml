@@ -136,7 +136,8 @@ postprocess = [
 #     `word` parameters; boost: score added per matching piece; any word switches the decoder
 #     from greedy to beam search.
 #   use = "pipe": a helper process on tinyasr-pipe's protocol, so a GPL model stays out of this
-#     one. command: the helper; languages: tinyasr's codes, each sentence decoded in every one;
+#     one. command: the helper; languages: tinyasr's codes, each sentence decoded in every one
+#     (PUT /admin/recognisers/<name>/languages overrides them, saved across restarts);
 #     start: the language assumed until the first pick; threads: at most this many; words: ask
 #     for each word's time and doubt (false for a helper built before they existed).
 #   use = "pkg.mod:Attr": your own class with start(words) -> Utterance and close().

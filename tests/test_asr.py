@@ -582,3 +582,47 @@ def test_the_keep_route_answers_for_recognisers(tmp_path: Path) -> None:
         r = c.put("/admin/recognisers/c/keep", json={"keep": True})
         assert r.status_code == 200 and r.json()["kept"] and r.json()["loaded"]
         assert [s["kept"] for s in c.get("/admin/recognisers").json()] == [True]
+
+
+def test_a_pipes_languages_come_from_its_file_and_change_from_the_next_utterance(
+    tmp_path: Path,
+) -> None:
+    rec = pipe(tmp_path, languages=["ru", "en"], start="en")
+    assert rec.languages() == ("en", "ru")
+    assert rec.known_languages() == ()  # asr.gz is no tinyasr name: nothing settable
+    with pytest.raises(ValueError, match="one or more of"):
+        rec.set_languages(("ru",))
+    pins = pins_file(tmp_path, {"en-ru-uk.tzf.gz": b"a", "vad.gz": b"v"})
+    named = Pipe(Pins.load(pins).files("m", tmp_path / "s"), command="x", languages=["ru", "en"])
+    assert named.known_languages() == ("en", "ru", "uk")
+    named.set_languages(("ru",))
+    assert named.languages() == ("ru",) and named.start_language == "ru"
+    with pytest.raises(ValueError):
+        named.set_languages(("de",))
+
+
+def test_the_languages_route_sets_a_lingual_recogniser_and_outlives_a_restart(
+    tmp_path: Path,
+) -> None:
+    table = {"use": "tests.fakes:Lingual"}
+    settings = Settings(default="l", recognisers={"l": table, "c": {"use": "tests.fakes:Counting"}})
+    with TestClient(app_with(tmp_path, settings)) as c:
+        assert (
+            c.put("/admin/recognisers/nope/languages", json={"languages": ["ru"]}).status_code
+            == 404
+        )
+        assert (
+            c.put("/admin/recognisers/c/languages", json={"languages": ["ru"]}).status_code == 422
+        )
+        assert (
+            c.put("/admin/recognisers/l/languages", json={"languages": ["de"]}).status_code == 422
+        )
+        assert c.put("/admin/recognisers/l/languages", json={"languages": []}).status_code == 422
+        r = c.put("/admin/recognisers/l/languages", json={"languages": ["en", "ru"]})
+        assert r.status_code == 200 and r.json()["languages"] == ["en", "ru"]
+        states = {s["name"]: s for s in c.get("/admin/recognisers").json()}
+        assert states["l"]["known_languages"] == ["en", "ru", "uk"]
+        assert states["c"]["languages"] is None
+    with TestClient(app_with(tmp_path, settings)) as c:
+        states = {s["name"]: s for s in c.get("/admin/recognisers").json()}
+        assert states["l"]["languages"] == ["en", "ru"]

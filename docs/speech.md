@@ -93,6 +93,12 @@ disagreed in 60 places.
   /admin/recognisers/<name>/keep {"keep"}`: loaded now if its model is here, else by its first
   utterance, and never released for idleness; saved in the state's `kept.json` beside the chat
   models' choices, and loaded at start.
+- `PUT /admin/recognisers/<name>/languages {"languages"}`: a `pipe` recogniser's codes from its next
+  utterance, the first the start one; a single code fixes the language. Checked against the codes in
+  the model file's name (`en-ru-uk.tzf.gz`), since tinyasr takes every language for an unknown one;
+  saved in `kept.json`, and listed with `known_languages` by `GET /admin/recognisers`. The Mac runs
+  `["ru"]`: given `["ru", "en"]` and starting in Russian, a re-decode still picked English for
+  «Алиса, выключи свет в офисе» (alisa, 2026-12-22).
 - `/admin/replacements`: the wordfix list, `GET` entries, `POST` heard forms onto a spelling, `PUT
   /<canonical>` a line in place, `DELETE /<canonical>?heard=` forms or the line, `POST /reset` back
   to the seed.

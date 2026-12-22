@@ -20,7 +20,7 @@ from ..kept import Kind as KeptKind
 from ..plugins import Kind, Plugins, build_list, build_named
 from .models import FOLDER as MODELS_FOLDER
 from .models import Downloads, ModelFiles, Pins
-from .protocols import Fixed, Postprocess, Recogniser, Span, Utterance
+from .protocols import Fixed, Lingual, Postprocess, Recogniser, Span, Utterance
 
 log = logging.getLogger(__name__)
 KEYS = {"models", "idle_unload_seconds", "default", "recognisers", "postprocess"}
@@ -70,6 +70,9 @@ class RecogniserState(TypedDict):
     loaded: bool
     # Loaded once its model is here and never released for being idle.
     kept: bool
+    # The start language first; None: the recogniser has no language choice.
+    languages: list[str] | None
+    known_languages: list[str] | None
     utterances: int
     total_bytes: int
     bytes_on_disk: int
@@ -154,6 +157,24 @@ class Speech:
         self._kept = kept or Kept(state)
         for name, held in self._held.items():
             held.kept = self._kept.get(KeptKind.RECOGNISER, name, False)
+            chosen = self._kept.languages(name)
+            if chosen and isinstance(held.recogniser, Lingual):
+                try:
+                    held.recogniser.set_languages(chosen)
+                except ValueError as e:
+                    log.warning("recogniser %s keeps the config's languages: %s", name, e)
+
+    def set_languages(self, name: str, codes: tuple[str, ...]) -> RecogniserState:
+        """From the next utterance on; the choice outlives a restart."""
+        recogniser = self.held(name).recogniser
+        if not isinstance(recogniser, Lingual):
+            raise SpeechError(f"recogniser {name!r} has no language choice")
+        try:
+            recogniser.set_languages(codes)
+        except ValueError as e:
+            raise SpeechError(str(e)) from e
+        self._kept.set_languages(name, codes)
+        return self.state(name)
 
     async def keep(self, name: str, kept: bool) -> RecogniserState:
         """Keeps the recogniser loaded from now on, loading it if its model is here, or lets it
@@ -252,12 +273,15 @@ class Speech:
     def state(self, name: str) -> RecogniserState:
         held = self.held(name)
         model = held.model
+        rec = held.recogniser
         return RecogniserState(
             name=name,
             model=model.id if model else None,
             downloaded=not model.missing() if model else None,
             loaded=held.loaded,
             kept=held.kept,
+            languages=list(rec.languages()) if isinstance(rec, Lingual) else None,
+            known_languages=list(rec.known_languages()) if isinstance(rec, Lingual) else None,
             utterances=held.utterances,
             total_bytes=model.total if model else 0,
             bytes_on_disk=model.bytes_on_disk() if model else 0,

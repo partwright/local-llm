@@ -63,6 +63,9 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
   `<свет|цвет|свет>`, for alisa's agent to settle; `done` carries each engine's text and each
   recogniser's words with their log-probabilities. A spelled number agrees with its digits. GigaAM
   and tinyasr give their words with the doubt of their least sure letter token.
+- `PUT /admin/recognisers/<name>/languages` sets a `pipe` recogniser's tinyasr codes from its next
+  utterance, checked against the model file's name and saved in `kept.json`; the Mac's tinyasr
+  runs Russian only, since `["ru", "en"]` turned «Алиса, выключи свет» English.
 - `tinyasr-pipe` moved here from coderote with tinyasr vendored and patched for word doubt; built
   for the Mac into the bundle and, with `--phone`, for coderote's jniLibs. The Mac runs tinyasr.
 - sherpa-onnx's Python wheel for CPython 3.14 on musl aarch64, absent upstream, for GigaAM on the

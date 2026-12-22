@@ -91,6 +91,10 @@ class Keep(BaseModel):
     keep: bool
 
 
+class Languages(BaseModel):
+    languages: list[str] = Field(description="Codes, the start one first; one fixes the language")
+
+
 class Opened:
     """The utterance a request reads, over every recogniser it names, and each recogniser's own,
     handed back at the end."""
@@ -262,6 +266,18 @@ def router(speech: Speech, guard: Any) -> APIRouter:
             return await speech.keep(name, body.keep)
         except UnknownRecogniser as e:
             raise HTTPException(404, str(e)) from e
+
+    @admin.put(
+        "/recognisers/{name}/languages",
+        summary="A recogniser's languages from its next utterance; saved across restarts",
+    )
+    async def languages(name: str, body: Languages) -> RecogniserState:
+        try:
+            return speech.set_languages(name, tuple(body.languages))
+        except UnknownRecogniser as e:
+            raise HTTPException(404, str(e)) from e
+        except SpeechError as e:
+            raise HTTPException(422, str(e)) from e
 
     @admin.delete(
         "/recognisers/{name}", summary="Delete a recogniser's model files; 409 while in use"

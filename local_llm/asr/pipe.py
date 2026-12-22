@@ -23,6 +23,7 @@ WORDS = "words"  # the helper's last argument: a JSON line of words after the en
 APP = Path(__file__).resolve().parents[2]
 EXIT_WAIT_S = 2.0
 COUNT = struct.Struct("<I")
+MODEL_SUFFIX = ".tzf.gz"  # upstream names a language group's file by its codes: en-ru-uk.tzf.gz
 
 
 class PipeError(RuntimeError):
@@ -46,7 +47,7 @@ class Pipe:
     ) -> None:
         self.model = model
         self.command = command
-        self.languages = ",".join(languages)
+        self._languages = tuple(languages)
         self.start_language = start
         self.threads = threads
         self.words = words
@@ -62,7 +63,29 @@ class Pipe:
             raise PipeError(f"pipe recogniser: no helper at {self.command}")
         paths = [str(p) for p in self.model.paths()]
         tail = [WORDS] if self.words else []
-        return [found, *paths, self.languages, self.start_language, str(self.threads), *tail]
+        langs = ",".join(self._languages)
+        return [found, *paths, langs, self.start_language, str(self.threads), *tail]
+
+    def languages(self) -> tuple[str, ...]:
+        """The start language first, then the rest it picks among."""
+        start = self.start_language or (self._languages[0] if self._languages else "")
+        rest = tuple(c for c in self._languages if c != start)
+        return (start, *rest) if start else rest
+
+    def known_languages(self) -> tuple[str, ...]:
+        """The model's codes, from its file's name; tinyasr takes every one for an unknown code."""
+        name = self.model.files[0].name
+        return (
+            tuple(name.removesuffix(MODEL_SUFFIX).split("-")) if name.endswith(MODEL_SUFFIX) else ()
+        )
+
+    def set_languages(self, codes: tuple[str, ...]) -> None:
+        """The next utterance starts in the first and picks among all; one fixes the language."""
+        known = self.known_languages()
+        unknown = [c for c in codes if c not in known]
+        if not codes or unknown:
+            raise ValueError(f"languages {list(codes)}: one or more of {list(known)}")
+        self._languages, self.start_language = codes, codes[0]
 
     def start(self, words: tuple[str, ...] = ()) -> Piped:
         """The helper loads its model while frames queue; `words` it cannot use."""
