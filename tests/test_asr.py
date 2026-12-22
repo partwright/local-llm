@@ -4,6 +4,7 @@ merge, the routes."""
 
 import asyncio
 import hashlib
+import json
 import struct
 import sys
 import wave
@@ -19,7 +20,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from local_llm.app import create_app
 from local_llm.asr.audio import AudioError, frame, mono, read_wav, resample, to_speech
-from local_llm.asr.merge import NOTHING, notation
+from local_llm.asr.merge import NOTHING, notation, text_words
 from local_llm.asr.models import ModelError, NotDownloaded, Pins
 from local_llm.asr.pieces import Pieces, clean, hotwords
 from local_llm.asr.pipe import Pipe, PipeError
@@ -360,10 +361,18 @@ def test_two_recognisers_merge_into_agreed_words_and_disputes_with_chances() -> 
 
     a = said("Включи свет в спальне.")
     b = said("включи цвет в спальни", -0.9)
-    assert notation(a, b) == "Включи {свет 90%|цвет 41%} в {спальне. 90%|спальни 41%}"
-    assert notation(said("ну да"), said("да")) == f"{{ну 90%|{NOTHING}}} да"
-    assert notation(said("Ёлка, да"), said("елка да")) == "Ёлка, да"  # case, ё, commas aside
-    assert notation([], []) == ""
+    assert notation([a, b]) == "Включи {свет 90%|цвет 41%} в {спальне. 90%|спальни 41%}"
+    assert notation([said("ну да"), said("да")]) == f"{{ну 90%|{NOTHING}}} да"
+    assert notation([said("Ёлка, да"), said("елка да")]) == "Ёлка, да"  # case, ё, commas aside
+    assert notation([[], []]) == "" and notation([]) == ""
+    # a text-only engine, such as Yandex's: a variant without a chance; one dissent is a dispute
+    yandex = text_words("включи свет в спальне")
+    assert notation([a, b, yandex]) == (
+        "Включи {свет 90%|цвет 41%|свет} в {спальне. 90%|спальни 41%|спальне}"
+    )
+    assert notation([a, a, text_words("включи свет в спальне сейчас")]) == (
+        f"Включи свет в спальне. {{{NOTHING}|{NOTHING}|сейчас}}"
+    )
 
 
 def test_gigaam_tokens_become_words_doubted_by_their_letters() -> None:
@@ -427,7 +436,7 @@ def test_a_stream_error_is_a_message_then_a_close(tmp_path: Path) -> None:
             assert "whole f32" in ws.receive_json()["error"]
         with c.websocket_connect("/v1/audio/stream") as ws:
             ws.send_text("stop")
-            assert "only 'finish'" in ws.receive_json()["error"]
+            assert "{engine, text}" in ws.receive_json()["error"]
         assert c.get("/admin/recognisers").json()[0]["utterances"] == 0
 
 
@@ -472,12 +481,20 @@ def test_two_recognisers_merge_on_the_stream_and_the_file_route(tmp_path: Path) 
         with c.websocket_connect("/v1/audio/stream?recogniser=a&recogniser=b") as ws:
             ws.send_bytes(array("f", [0.0] * 1600).tobytes())
             assert ws.receive_json()["text"] == "1600"  # the first's text until the end
+            ws.send_text(json.dumps({"engine": "yandex", "text": "свет в спальне"}))
             ws.send_text("finish")
-            assert ws.receive_json() == {"text": merged, "done": True, "spans": []}
+            engines = {"a": "свет в спальне", "b": "цвет в спальне", "yandex": "свет в спальне"}
+            done = {"text": "{свет 90%|цвет 61%|свет} в спальне", "done": True, "spans": []}
+            assert ws.receive_json() == done | {"engines": engines}
+        with c.websocket_connect("/v1/audio/stream?recogniser=a") as ws:  # one: its own text
+            ws.send_text("finish")
+            assert ws.receive_json()["text"] == "свет в спальне"
+        with c.websocket_connect("/v1/audio/stream?recogniser=a") as ws:
+            ws.send_text(json.dumps({"engine": "a", "text": "twice"}))
+            assert "already" in ws.receive_json()["error"]
         clip = wav_bytes([0] * 1600, 16000, 1)
         assert post_wav(c, clip, model="a+b").json()["text"] == merged
         assert post_wav(c, clip, model="a+c").status_code == 422  # Counting gives no words
-        assert post_wav(c, clip, model="a+b+c").status_code == 422
         assert post_wav(c, clip, model="a+x").status_code == 404
 
 

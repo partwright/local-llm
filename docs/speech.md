@@ -49,15 +49,17 @@ spans.
   the pin: copy upstream's `src` over `vendor/tinyasr/src`, apply the patch, rebuild. The phone
   keeps `words = false` until coderote ships this build.
 
-## Two recognisers, merged
+## Engines, merged
 
-GigaAM and tinyasr err in different places, so their disagreement marks the words in doubt.
-`Utterance.words()` gives each word's times and the log-probability of its least sure token that
-carries a letter or digit (a punctuation token's doubt is about the comma). The two word lists are
-aligned by Levenshtein over keys (lower case, ё as е, no punctuation); agreed words are written
-once, as the first recogniser spells them, and each run of disagreement as `{<first's
-words> <p>%|<second's words> <p>%}`, `p` the run's least sure word, `∅` for no words. Nothing is
-decided here: the reader is a model with the conversation as context, alisa's agent.
+GigaAM and tinyasr err in different places, so their disagreement marks the words in doubt; a client
+adds engines whose text it already has, such as Yandex's in alisa, so every engine meets in one
+merge. `Utterance.words()` gives each word's times and the log-probability of its least sure token
+that carries a letter or digit (a punctuation token's doubt is about the comma); a text-only
+engine's words have none. Every engine is aligned to the first recogniser by Levenshtein over keys
+(lower case, ё as е, no punctuation). A word all engines agree on is written once, as the first
+spells it; each run where any engine differs becomes `{<first's words> <p>%|<second's>
+<p>%|<text-only engine's>}` in engine order, `p` the run's least sure word, `∅` for no words.
+Nothing is decided here: the reader is a model with the conversation as context, alisa's agent.
 
 - The chances are each model's own and not calibrated against each other: on the coal clip below,
   "higher chance wins" picked the reference's word in 14 of 29 disputes.
@@ -71,10 +73,12 @@ disagreed in 60 places.
 
 ## Routes
 
-- `WS /v1/audio/stream?recogniser=<name>&word=<w>`, a second `recogniser` to merge: binary frames of
-  f32 LE in; per frame JSON `{"text", "done", "spans"}` after postprocess; the text frame `finish`
-  ends with `done: true`; an error is `{"error"}` then a close (1008 for the client's fault, 1011
-  for the server's). Tailnet callers need the token in the handshake headers.
+- `WS /v1/audio/stream?recogniser=<name>&word=<w>`, `recogniser` repeated to merge: binary frames of
+  f32 LE in, each to every recogniser at once; per frame JSON `{"text", "done", "spans"}` after
+  postprocess, the first recogniser's text; a text frame `{"engine", "text"}` adds a text-only
+  engine; the text frame `finish` ends with `done: true`, the merged text and `engines`, each
+  engine's own text; an error is `{"error"}` then a close (1008 for the client's fault, 1011 for the
+  server's). Tailnet callers need the token in the handshake headers.
 - `POST /v1/audio/transcriptions`: OpenAI's multipart (`file`, `model` = recogniser name or two
   joined by `+`, `response_format` json or text). WAV, 16-bit PCM or f32 at any rate and channel
   count: mixed to mono, resampled linearly to 16 kHz in plain Python (no resampler wheel known for

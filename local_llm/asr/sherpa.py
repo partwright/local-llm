@@ -113,7 +113,8 @@ def words_of(
             out.append(Word(token.lstrip(" ▁"), t, t, known))
         else:
             last = out[-1]
-            out[-1] = Word(last.text + token, last.start, t, min(last.logp, known))
+            doubt = known if last.logp is None else min(last.logp, known)
+            out[-1] = Word(last.text + token, last.start, t, doubt)
     return [w for w in out if w.text]
 
 

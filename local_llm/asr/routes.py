@@ -4,6 +4,7 @@ recognisers' models and the replacement list. Same token rule as every other rou
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from typing import Annotated, Any
 
@@ -32,8 +33,7 @@ log = logging.getLogger(__name__)
 FINISH = "finish"  # the text frame that ends a stream
 FILE_FRAME = RATE  # samples a whole file is fed in, under any helper's frame limit
 JSON, TEXT = "json", "text"
-BOTH = "+"  # a transcription's model "gigaam+tinyasr": the two merged
-PAIR = 2  # recognisers a merge takes
+BOTH = "+"  # a transcription's model "gigaam+tinyasr": the recognisers merged
 
 
 class Freed(BaseModel):
@@ -57,11 +57,28 @@ class Replacement(BaseModel):
     heard: list[str] = Field(description="How a recogniser hears it")
 
 
-def out(fixed: Fixed, done: bool) -> dict[str, Any]:
+def out(fixed: Fixed, done: bool, engines: dict[str, str] | None = None) -> dict[str, Any]:
     spans = [
         {"start": s.start, "end": s.end, "heard": s.heard, "sound": s.sound} for s in fixed.spans
     ]
-    return {"text": fixed.text, "done": done, "spans": spans}
+    message: dict[str, Any] = {"text": fixed.text, "done": done, "spans": spans}
+    if engines is not None:
+        message["engines"] = engines
+    return message
+
+
+def heard(frame: str | None) -> tuple[str, str] | None:
+    """A text frame naming an engine and its text, or None."""
+    try:
+        message = json.loads(frame or "")
+    except ValueError:
+        return None
+    if not isinstance(message, dict):
+        return None
+    engine, text = message.get("engine"), message.get("text")
+    if isinstance(engine, str) and engine and isinstance(text, str):
+        return engine, text
+    return None
 
 
 def feed(utterance: Utterance, samples: Samples) -> str:
@@ -71,31 +88,28 @@ def feed(utterance: Utterance, samples: Samples) -> str:
 
 
 class Opened:
-    """The utterance a request reads, and each recogniser's own, to hand back at the end."""
+    """The utterance a request reads, over every recogniser it names, and each recogniser's own,
+    handed back at the end."""
 
     def __init__(self, speech: Speech) -> None:
         self._speech = speech
         self.parts: list[tuple[str | None, Utterance]] = []
-        self.utterance: Utterance | None = None
+        self.utterance: Together | None = None
 
-    async def open(self, names: list[str | None], words: tuple[str, ...] = ()) -> Utterance:
-        """One recogniser's utterance, or two merged; a failure hands back what opened."""
-        if len(names) > PAIR:
-            raise MergeError(f"a merge takes {PAIR} recognisers, not {len(names)}")
+    async def open(self, names: list[str | None], words: tuple[str, ...] = ()) -> Together:
+        """A failure hands back what opened."""
         try:
             for name in names:
                 self.parts.append((name, await self._speech.open(name, words)))
-            if len(self.parts) == 1:
-                self.utterance = self.parts[0][1]
-            else:
-                self.utterance = Together(self.parts[0][1], self.parts[1][1])
+            labels = [name or self._speech.settings.default for name, _ in self.parts]
+            self.utterance = Together(labels, [u for _, u in self.parts])
         except BaseException:
             await self.done()
             raise
         return self.utterance
 
     async def done(self) -> None:
-        if isinstance(self.utterance, Together):
+        if self.utterance is not None:
             await asyncio.to_thread(self.utterance.close)
         for name, utterance in self.parts:
             await self._speech.done(name, utterance)
@@ -114,8 +128,10 @@ def router(speech: Speech, guard: Any) -> APIRouter:
     ) -> None:
         """Binary frames of f32 LE mono 16 kHz in; per frame, the whole text so far as JSON
         {text, done, spans}; the text frame `finish` ends with done; an error is a JSON
-        {error} and a close. Two `recogniser`s: the first's text until the end, then both
-        merged."""
+        {error} and a close. Several `recogniser`s each take every frame; a text frame
+        {"engine", "text"} adds an engine whose text the client has, such as Yandex's. Until the
+        end the text is the first recogniser's; `done` brings the merged text and `engines`, each
+        engine's own."""
         await ws.accept()
         opened = Opened(speech)
         names: list[str | None] = list(recogniser or [None])
@@ -131,7 +147,7 @@ def router(speech: Speech, guard: Any) -> APIRouter:
         finally:
             await asyncio.shield(opened.done())
 
-    async def run(ws: WebSocket, utterance: Utterance) -> None:
+    async def run(ws: WebSocket, utterance: Together) -> None:
         while True:
             try:
                 message = await ws.receive()
@@ -145,13 +161,17 @@ def router(speech: Speech, guard: Any) -> APIRouter:
                     await ws.send_json(out(speech.fix(text), False))
                 elif message.get("text") == FINISH:
                     text = await asyncio.to_thread(utterance.finish)
-                    await ws.send_json(out(speech.fix(text), True))
+                    await ws.send_json(out(speech.fix(text), True, utterance.engines))
                     return await ws.close()
+                elif (engine := heard(message.get("text"))) is not None:
+                    utterance.add(*engine)
                 else:
                     return await fail(
-                        ws, f"text frames: only {FINISH!r}", status.WS_1003_UNSUPPORTED_DATA
+                        ws,
+                        f"text frames: {FINISH!r} or {{engine, text}}",
+                        status.WS_1003_UNSUPPORTED_DATA,
                     )
-            except AudioError as e:
+            except (AudioError, MergeError) as e:
                 return await fail(ws, str(e), status.WS_1003_UNSUPPORTED_DATA)
             except WebSocketDisconnect:
                 return

@@ -26,7 +26,7 @@ One responsibility a module in `local_llm/`; `app.py` only wires them into route
 | `asr/speech.py`                         | named recognisers: load on demand, idle release; the postprocess chain            |
 | `asr/sherpa.py`, `asr/pieces.py`        | GigaAM through sherpa-onnx with Silero parts; words spelled as hotword pieces     |
 | `asr/pipe.py`                           | a recogniser in a helper process on tinyasr-pipe's protocol                       |
-| `asr/merge.py`                          | two recognisers on one utterance: agreed words, disputes with their chances       |
+| `asr/merge.py`                          | engines on one utterance: agreed words, disputes with each engine's chance        |
 | `tinyasr-pipe/`                         | the helper: Rust, tinyasr vendored with `tinyasr.patch`; `build.sh [--phone OUT]` |
 | `asr/models.py`                         | pinned speech models, their downloads into the state's `speech/`                  |
 | `asr/audio.py`, `asr/routes.py`         | frames and WAV files to 16 kHz mono; the stream, transcription and admin routes   |
