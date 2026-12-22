@@ -12,6 +12,7 @@ from array import array
 from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -361,17 +362,15 @@ def test_two_recognisers_merge_into_agreed_words_and_disputes_with_chances() -> 
 
     a = said("Включи свет в спальне.")
     b = said("включи цвет в спальни", -0.9)
-    assert notation([a, b]) == "Включи {свет 90%|цвет 41%} в {спальне. 90%|спальни 41%}"
-    assert notation([said("ну да"), said("да")]) == f"{{ну 90%|{NOTHING}}} да"
+    assert notation([a, b]) == "Включи <свет|цвет> в <спальне.|спальни>"
+    assert notation([said("ну да"), said("да")]) == f"<ну|{NOTHING}> да"
     assert notation([said("Ёлка, да"), said("елка да")]) == "Ёлка, да"  # case, ё, commas aside
     assert notation([[], []]) == "" and notation([]) == ""
     # a text-only engine, such as Yandex's: a variant without a chance; one dissent is a dispute
     yandex = text_words("включи свет в спальне")
-    assert notation([a, b, yandex]) == (
-        "Включи {свет 90%|цвет 41%|свет} в {спальне. 90%|спальни 41%|спальне}"
-    )
+    assert notation([a, b, yandex]) == ("Включи <свет|цвет|свет> в <спальне.|спальни|спальне>")
     assert notation([a, a, text_words("включи свет в спальне сейчас")]) == (
-        f"Включи свет в спальне. {{{NOTHING}|{NOTHING}|сейчас}}"
+        f"Включи свет в спальне. <{NOTHING}|{NOTHING}|сейчас>"
     )
 
 
@@ -476,15 +475,25 @@ def test_two_recognisers_merge_on_the_stream_and_the_file_route(tmp_path: Path) 
         "c": {"use": "tests.fakes:Counting"},
     }
     asr = Settings(default="a", recognisers=says)
-    merged = "{свет 90%|цвет 61%} в спальне"
+    merged = "<свет|цвет> в спальне"
+
+    def words(text: str, logp: float) -> list[dict[str, Any]]:
+        return [
+            {"text": w, "start": i, "end": i + 1, "logp": logp} for i, w in enumerate(text.split())
+        ]
+
     with TestClient(app_with(tmp_path, asr)) as c:
         with c.websocket_connect("/v1/audio/stream?recogniser=a&recogniser=b") as ws:
             ws.send_bytes(array("f", [0.0] * 1600).tobytes())
             assert ws.receive_json()["text"] == "1600"  # the first's text until the end
             ws.send_text(json.dumps({"engine": "yandex", "text": "свет в спальне"}))
             ws.send_text("finish")
-            engines = {"a": "свет в спальне", "b": "цвет в спальне", "yandex": "свет в спальне"}
-            done = {"text": "{свет 90%|цвет 61%|свет} в спальне", "done": True, "spans": []}
+            engines = {
+                "a": {"text": "свет в спальне", "words": words("свет в спальне", -0.1)},
+                "b": {"text": "цвет в спальне", "words": words("цвет в спальне", -0.5)},
+                "yandex": {"text": "свет в спальне"},
+            }
+            done = {"text": "<свет|цвет|свет> в спальне", "done": True, "spans": []}
             assert ws.receive_json() == done | {"engines": engines}
         with c.websocket_connect("/v1/audio/stream?recogniser=a") as ws:  # one: its own text
             ws.send_text("finish")

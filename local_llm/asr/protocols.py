@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from array import array
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 RATE = 16_000  # Hz, mono: what every recogniser here takes
 
@@ -35,6 +35,7 @@ class Word:
     logp: float | None
 
 
+@runtime_checkable
 class Worded(Protocol):
     """An utterance that also gives its words, once `finish` has returned."""
 
