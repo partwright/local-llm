@@ -27,6 +27,7 @@ from .downloads import Downloads, Progress
 from .fit import Fit, estimate
 from .gguf import GgufError, architecture_read, metadata
 from .hub import Hub, HubError
+from .kept import Kept
 from .live import QueueView, SlotView
 from .plugins import Kind, Plugins
 from .plugins import build as build_seam
@@ -132,6 +133,10 @@ class Index(BaseModel):
     docs: str
 
 
+class Keep(BaseModel):
+    keep: bool
+
+
 class ModelView(BaseModel):
     name: str
     repo: str
@@ -143,6 +148,7 @@ class ModelView(BaseModel):
     capabilities: list[Capability]
     cutoff: Cutoff | None
     loaded: bool
+    kept: bool = Field(description="Held loaded: the config's keep_loaded, or as last set by PUT")
     download: Progress
     fit: Fit | None = Field(None, description="Memory estimate, on a model's addition only")
 
@@ -242,8 +248,9 @@ def create_app(
     downloads = Downloads(hub, registry, storage.models_root)
     speed = SpeedStats(cfg.state / "speed.json")
     prompt = PromptRules(cfg.state, cfg.state / "logs", cfg.drift_max_distance)
-    backends = Backends(cfg, registry, speed, engine, progress, prefix, transport)
-    speech = Speech(cfg.asr, cfg.state, plugins, hub_transport)
+    kept = Kept(cfg.state)
+    backends = Backends(cfg, registry, speed, engine, progress, prefix, transport, kept=kept)
+    speech = Speech(cfg.asr, cfg.state, plugins, hub_transport, kept)
 
     guard = Depends(TokenGuard(load_or_create_token(cfg.state / "token")))
 
@@ -251,6 +258,7 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # Also loads the kept models, in the background: the proxy answers meanwhile.
         tending = asyncio.create_task(backends.run(reap_every_s))
+        warming = asyncio.create_task(speech.load_kept())
         for entry in registry.all():  # a restart cut these downloads short; resume them
             if not entry.ready:
                 downloads.start(entry)
@@ -258,6 +266,7 @@ def create_app(
             yield
         finally:
             tending.cancel()
+            warming.cancel()
             # never leave the weights resident behind a dead proxy
             await backends.unload(force=True)
             await backends.aclose()
@@ -342,6 +351,7 @@ def create_app(
             capabilities=entry.capabilities(),
             cutoff=entry.cutoff,
             loaded=backends.is_loaded(entry.name),
+            kept=entry.name in backends.kept(),
             download=downloads.progress(entry),
             fit=None,
         )
@@ -500,6 +510,20 @@ def create_app(
             entry = await registry.set_projector(name, file)
             log.info("model %s: projector %s, downloading", name, req.projector)
             downloads.start(entry)
+        return view(entry)
+
+    @admin.put(
+        "/models/{name}/keep",
+        summary="Hold a model loaded, loading it now, or let it go when idle; saved across restarts",
+    )
+    async def keep_model(name: str, req: Keep) -> ModelView:
+        try:
+            entry = registry.get(name)
+            await backends.keep(name, req.keep)
+        except RegistryError as e:
+            raise HTTPException(status_code=404, detail=str(e)) from e
+        except (BusyError, LoadError) as e:
+            raise HTTPException(status_code=503, detail=str(e)) from e
         return view(entry)
 
     @admin.delete("/models/{name}", summary="Unregister a model and delete the files only it uses")

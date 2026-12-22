@@ -5,6 +5,7 @@ import time
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -464,3 +465,26 @@ def test_each_named_model_runs_beside_a_kept_one(tmp_path: Path) -> None:
         wait_for(lambda: "kept" in client.get("/health").json()["models"])
         r = client.post("/v1/chat/completions", json={**chat, "model": "nope"})
         assert r.status_code == 404 and sorted(r.json()["error"]["loaded"]) == ["kept", "small"]
+
+
+def test_a_model_kept_through_the_api_loads_stays_and_outlives_a_restart(tmp_path: Path) -> None:
+    def app() -> Any:
+        return create_app(
+            replace(config(tmp_path), models={"tiny": {"idle_unload_minutes": 0.001}}),
+            transport=httpx.MockTransport(FakeLlama()),
+            hub_transport=httpx.MockTransport(FakeHub(FILES)),
+            plugins=Plugins(engine=FakeEngine()),
+            reap_every_s=0.05,
+        )
+
+    with TestClient(app()) as client:
+        add_named(client, "tiny")
+        assert client.put("/admin/models/nope/keep", json={"keep": True}).status_code == 404
+        r = client.put("/admin/models/tiny/keep", json={"keep": True})
+        assert r.status_code == 200 and r.json()["kept"] and r.json()["loaded"]
+        time.sleep(0.3)  # past its idle time: still up
+        assert client.get("/health").json()["models"] == ["tiny"]
+    with TestClient(app()) as client:  # the choice is in the state directory
+        wait_for(lambda: client.get("/health").json()["models"] == ["tiny"])
+        assert client.put("/admin/models/tiny/keep", json={"keep": False}).json()["kept"] is False
+        wait_for(lambda: client.get("/health").json()["models"] == [])

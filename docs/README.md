@@ -83,7 +83,10 @@ llama-server; any other path is forwarded to llama-server as is.
   (2 x 128k) both loaded: 26.2 and 22.0 GB resident, no swap; decode 49.4 and 61.5 tok/s each
   alone, 30.0 and 34.9 while both generate, since they share the memory bandwidth. Qwen3.6 at 1 slot
   x 32k: 21.7 GB, the window barely costs memory. `POST /admin/load {"model"}` loads one now, `POST
-  /admin/unload {"model"}` frees one, or every loaded one without a name.
+  /admin/unload {"model"}` frees one, or every loaded one without a name. `PUT
+  /admin/models/<name>/keep {"keep"}` sets `keep_loaded` at runtime, over the config, and loads the
+  model now; the choice lives in the state's `kept.json`, so a restart or deploy keeps it. Two big
+  models kept are never swapped out for each other: what fits is the caller's to judge.
 - **Status** (`GET /admin/status`) lists each loaded or kept model; per model, each slot live:
   restoring, queued (sent, not yet started by llama-server), prefilling with percent and tokens/s,
   decoding with tokens/s, saving, or idle, and whether it runs a turn or a prefix; plus the turns

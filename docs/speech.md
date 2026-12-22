@@ -56,16 +56,17 @@ adds engines whose text it already has, such as Yandex's in alisa, so every engi
 merge. `Utterance.words()` gives each word's times and the log-probability of its least sure token
 that carries a letter or digit (a punctuation token's doubt is about the comma); a text-only
 engine's words have none. Every engine is aligned to the first recogniser by Levenshtein over keys
-(lower case, ё as е, no punctuation, a spelled Russian number as its digits: Yandex writes «пятнадцать» where GigaAM writes 15, and without it every number was a dispute). A word all engines agree on is written once, as the first
-spells it; each run where any engine differs becomes `<first's words|second's|text-only
-engine's>` in engine order, `∅` for no words. Nothing is decided here: the reader is a model with
-the conversation as context, alisa's agent. The text has no chances: `done` hands each recogniser's
-words with their log-probabilities to the client, which keeps them.
+(lower case, ё as е, no punctuation, a spelled Russian number as its digits: Yandex writes
+«пятнадцать» where GigaAM writes 15, and without it every number was a dispute). A word all engines
+agree on is written once, as the first spells it; each run where any engine differs becomes
+`<first's words|second's|text-only engine's>` in engine order, `∅` for no words. Nothing is decided
+here: the reader is a model with the conversation as context, alisa's agent. The text has no
+chances: `done` hands each recogniser's words with their log-probabilities to the client, which
+keeps them.
 
-- The chances stay out of the text: they are each model's own and not calibrated against each
-  other (on the coal clip below, "higher chance wins" picked the reference's word in 14 of 29
-  disputes), and inline alternatives with scores hurt small models without fine-tuning (arXiv
-  2401.02921).
+- The chances stay out of the text: they are each model's own and not calibrated against each other
+  (on the coal clip below, "higher chance wins" picked the reference's word in 14 of 29 disputes),
+  and inline alternatives with scores hurt small models without fine-tuning (arXiv 2401.02921).
 - Until the end the stream sends the first recogniser's text; both take each frame at once, in two
   threads.
 
@@ -80,14 +81,18 @@ disagreed in 60 places.
   f32 LE in, each to every recogniser at once; per frame JSON `{"text", "done", "spans"}` after
   postprocess, the first recogniser's text; a text frame `{"engine", "text"}` adds a text-only
   engine; the text frame `finish` ends with `done: true`, the merged text and `engines`, each
-  engine's `{"text"}`, a recogniser's with `"words"`, each `{"text", "start", "end", "logp"}`; an error is `{"error"}` then a close (1008 for the client's fault, 1011 for the
-  server's). Tailnet callers need the token in the handshake headers.
+  engine's `{"text"}`, a recogniser's with `"words"`, each `{"text", "start", "end", "logp"}`; an
+  error is `{"error"}` then a close (1008 for the client's fault, 1011 for the server's). Tailnet
+  callers need the token in the handshake headers.
 - `POST /v1/audio/transcriptions`: OpenAI's multipart (`file`, `model` = recogniser name or two
   joined by `+`, `response_format` json or text). WAV, 16-bit PCM or f32 at any rate and channel
   count: mixed to mono, resampled linearly to 16 kHz in plain Python (no resampler wheel known for
   Android's CPython; speech is band-limited far below either rate), fed in 1 s frames.
-- `GET /admin/recognisers`: each one's model, downloaded, loaded, bytes, download progress; `POST
-  /admin/recognisers/<name>/download`; `DELETE /admin/recognisers/<name>` (409 in use).
+- `GET /admin/recognisers`: each one's model, downloaded, loaded, kept, bytes, download progress;
+  `POST /admin/recognisers/<name>/download`; `DELETE /admin/recognisers/<name>` (409 in use); `PUT
+  /admin/recognisers/<name>/keep {"keep"}`: loaded now if its model is here, else by its first
+  utterance, and never released for idleness; saved in the state's `kept.json` beside the chat
+  models' choices, and loaded at start.
 - `/admin/replacements`: the wordfix list, `GET` entries, `POST` heard forms onto a spelling, `PUT
   /<canonical>` a line in place, `DELETE /<canonical>?heard=` forms or the line, `POST /reset` back
   to the seed.

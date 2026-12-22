@@ -9,12 +9,13 @@ import datetime
 import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import httpx
 
 from .config import Config, Server
 from .engine import Engine
+from .kept import Kept, Kind
 from .launch import server_log, server_params, slots_dir
 from .live import Live
 from .meter import Timing
@@ -57,8 +58,10 @@ class Backends:
         prefix: Prefix,
         transport: httpx.AsyncBaseTransport | None = None,
         clock: Callable[[], datetime.time] = lambda: datetime.datetime.now().time(),
+        kept: Kept | None = None,
     ) -> None:
         self._cfg = cfg
+        self._kept = kept or Kept(cfg.state)
         self._registry = registry
         self._speed = speed
         self._engine = engine
@@ -84,7 +87,7 @@ class Backends:
         cfg = self._cfg
         # Ports from [server] port up, one per model for the proxy's life.
         port = cfg.server_port + len(self._by_name)
-        server = cfg.server(name)
+        server = self._server(name)
         client = LlamaClient(f"http://127.0.0.1:{port}", cfg.state / "logs", self._transport)
         slots = SlotQueue(server.slots)
         folder = slots_dir(cfg, name)
@@ -106,6 +109,26 @@ class Backends:
         turns = Turns(client, slots, store, record, self._prefix, lambda: self.held(name), live)
         backend = Backend(name, port, server, client, supervisor, slots, store, live, turns)
         self._by_name[name] = backend
+        return backend
+
+    def _server(self, name: str) -> Server:
+        """The config's values, with keep_loaded as last set through the API."""
+        server = self._cfg.server(name)
+        return replace(server, keep_loaded=self._kept.get(Kind.MODEL, name, server.keep_loaded))
+
+    def kept(self) -> list[str]:
+        """Models to hold loaded: the config's, as changed through the API."""
+        names = dict.fromkeys([*self._cfg.models, *self._kept.names(Kind.MODEL)])
+        return [n for n in names if self._server(n).keep_loaded]
+
+    async def keep(self, name: str, keep: bool) -> Backend:
+        """Holds the model loaded from now on, loading it now, or lets it go when idle; the
+        choice outlives a restart. RegistryError for a model not registered."""
+        backend = self.get(name)
+        self._kept.set(Kind.MODEL, name, keep)
+        backend.server = replace(backend.server, keep_loaded=keep)
+        if keep and not backend.loaded():
+            await self.load(name)
         return backend
 
     def all(self) -> list[Backend]:
@@ -167,7 +190,7 @@ class Backends:
     async def tend(self) -> None:
         """Unload what idled past its limit where it may, and load a kept model found down."""
         now = self._clock()
-        for name in self._cfg.kept():
+        for name in self.kept():
             if self._registry.has(name):
                 self.get(name)
         for backend in self.all():

@@ -551,3 +551,34 @@ def test_the_replacement_list_is_edited_line_by_line(tmp_path: Path) -> None:
         assert c.post("/admin/replacements/reset").json() == seed
     with TestClient(app_with(tmp_path, counting())) as c:
         assert c.get("/admin/replacements").status_code == 404
+
+
+def test_a_kept_recogniser_loads_stays_past_idle_and_outlives_a_restart(tmp_path: Path) -> None:
+    async def run() -> None:
+        speech = Speech(counting(idle=0.05), tmp_path)
+        rec = speech.held("c").recogniser
+        state = await speech.keep("c", True)
+        assert state["loaded"] and state["kept"] and rec.starts == [()]
+        await speech.done("c", await speech.open("c"))
+        await asyncio.sleep(0.1)
+        assert speech.state("c")["loaded"] and rec.closes == 0
+        await speech.aclose()
+
+        again = Speech(counting(idle=0.05), tmp_path)
+        assert again.state("c")["kept"] and not again.state("c")["loaded"]
+        await again.load_kept()
+        assert again.state("c")["loaded"]
+        await again.keep("c", False)
+        await asyncio.sleep(0.1)
+        assert not again.state("c")["loaded"]
+        await again.aclose()
+
+    asyncio.run(run())
+
+
+def test_the_keep_route_answers_for_recognisers(tmp_path: Path) -> None:
+    with TestClient(app_with(tmp_path, counting())) as c:
+        assert c.put("/admin/recognisers/nope/keep", json={"keep": True}).status_code == 404
+        r = c.put("/admin/recognisers/c/keep", json={"keep": True})
+        assert r.status_code == 200 and r.json()["kept"] and r.json()["loaded"]
+        assert [s["kept"] for s in c.get("/admin/recognisers").json()] == [True]
