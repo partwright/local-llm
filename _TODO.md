@@ -49,3 +49,11 @@
 26.12.22 · impact: med · effort: 15m
 - ⏱️ Time coderote's llama-server build on this Mac in Docker against the phone's 2 min 43 s:
   phone 0.28 s per step, Mac 0.33 s
+
+26.12.23 · impact: low · effort: 1h
+- 🔥 A kept pipe recogniser holds a spare helper started ahead, so tinyasr's per-phrase spawn and
+  model load leave the phrase's path
+
+26.12.23 · impact: high · effort: 1d
+- 🔁 Saved conversations answer matched prefixes without a model call, or serve as speculative
+  draft paths for llama-server
