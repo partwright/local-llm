@@ -21,8 +21,8 @@
   via llama-server --model-draft
 
 26.12.21 · impact: high · effort: 1w
-- 🧠 LRU GPU cache of the most used engram rows (72 B each, 16 hashed n-gram lookups a token),
-  CPU on miss: Q8 weights on GPU
+- 🧠 LRU GPU cache of the most used engram rows (72 B each, 16 hashed n-gram lookups a token), CPU on
+  miss: Q8 weights on GPU
 
 26.12.21 · impact: med · effort: 15m
 - 📋 Fill platforms/catalogue/mac.toml from the serving Mac's models.json: Qwen4 and Qwen3.6 pins
@@ -38,3 +38,14 @@
 26.12.22 · impact: med · effort: 15m
 - ⏱️ Time coderote's llama-server build on this Mac in Docker against the phone's 2 min 43 s:
   phone 0.28 s per step, Mac 0.33 s
+
+26.12.22 · impact: high · effort: 1h
+- 🎯 Qwen4's own MTP head as the draft: `--spec-type draft-mtp`, no second model; measure acceptance
+  and decode on the Mac, then the S26 ([llama.cpp
+  docs](https://github.com/ggml-org/llama.cpp/blob/master/docs/speculative.md))
+
+26.12.22 · impact: high · effort: 4h
+- 🏁 DFlash2 draft for Qwen4, as [MobiInfer](https://github.com/IPADS-SAI/Mobiinfer-Android) runs
+  at 76.7 t/s ([DFlash](https://github.com/z-lab/dflash),
+  [GGUF](https://huggingface.co/foobarbif/incoai-Qwen4-35B-A3B-DFlash2-GGUF)); check llama.cpp
+  [#33695](https://github.com/ggml-org/llama.cpp/pull/33695) is merged
