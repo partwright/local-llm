@@ -1,6 +1,8 @@
-"""Two recognisers on one utterance: frames go to both at once, and the end's text is the first's
-words where they agree and both variants with their chances where they differ, for a model to
-settle with the context it has: `включи {свет 93%|цвет 41%} в спальне` (docs/speech.md)."""
+"""Several engines on one utterance: recognisers that take every frame at once, and engines whose
+text the client sends (Yandex's, from alisa). The end's text is the first engine's words where all
+agree, and every engine's variant where any differs, with its chance when it has one, for a model
+to settle with the context it has: `включи {свет 93%|цвет 41%|свет} в спальне`
+(docs/speech.md)."""
 
 from __future__ import annotations
 
@@ -9,9 +11,9 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
-from .protocols import Samples, Utterance, Word, Worded
+from .protocols import Samples, Utterance, Word
 
-NOTHING = "∅"  # a variant where that recogniser heard no word
+NOTHING = "∅"  # a variant where that engine heard no word
 _NOT_WORD = re.compile(r"[^\w]")
 
 
@@ -20,8 +22,13 @@ class MergeError(RuntimeError):
 
 
 def key(text: str) -> str:
-    """What two recognisers must both write to agree: case, ё and punctuation aside."""
+    """What two engines must both write to agree: case, ё and punctuation aside."""
     return _NOT_WORD.sub("", text.lower().replace("ё", "е"))
+
+
+def text_words(text: str) -> list[Word]:
+    """An engine that gives text only: its words, untimed and without a chance."""
+    return [Word(w, 0.0, 0.0, None) for w in text.split()]
 
 
 def align(a: list[str], b: list[str]) -> list[tuple[int | None, int | None]]:
@@ -48,82 +55,117 @@ def align(a: list[str], b: list[str]) -> list[tuple[int | None, int | None]]:
     return pairs[::-1]
 
 
-@dataclass(frozen=True)
-class Run:
-    """Agreed words (`b` empty) or a dispute between the two recognisers' words."""
-
-    agreed: bool
-    a: tuple[Word, ...]
-    b: tuple[Word, ...]
-
-
-def runs(a: list[Word], b: list[Word]) -> list[Run]:
-    keyed_a = [w for w in a if key(w.text)]
-    keyed_b = [w for w in b if key(w.text)]
-    out: list[Run] = []
-    pending_a: list[Word] = []
-    pending_b: list[Word] = []
-    for i, j in align([key(w.text) for w in keyed_a], [key(w.text) for w in keyed_b]):
-        if i is not None and j is not None and key(keyed_a[i].text) == key(keyed_b[j].text):
-            if pending_a or pending_b:
-                out.append(Run(False, tuple(pending_a), tuple(pending_b)))
-                pending_a, pending_b = [], []
-            out.append(Run(True, (keyed_a[i],), ()))
-            continue
-        if i is not None:
-            pending_a.append(keyed_a[i])
+def slots(pivot: list[Word], other: list[Word]) -> list[list[Word]]:
+    """`other`'s words by the first engine's positions: slot i holds what it wrote before pivot
+    word i and in its place; the last slot, what it wrote after all of them."""
+    out: list[list[Word]] = [[] for _ in range(len(pivot) + 1)]
+    pending: list[Word] = []
+    for i, j in align([key(w.text) for w in pivot], [key(w.text) for w in other]):
         if j is not None:
-            pending_b.append(keyed_b[j])
-    if pending_a or pending_b:
-        out.append(Run(False, tuple(pending_a), tuple(pending_b)))
+            pending.append(other[j])
+        if i is not None:
+            out[i], pending = pending, []
+    out[len(pivot)] = pending
     return out
 
 
-def chance(words: tuple[Word, ...]) -> int:
-    """The least sure word's probability, in percent."""
-    return round(100 * math.exp(min(w.logp for w in words)))
+@dataclass(frozen=True)
+class Run:
+    """Agreed words, or a dispute: each engine's words over the same stretch, in engine order."""
+
+    agreed: bool
+    variants: tuple[tuple[Word, ...], ...]
+
+
+def runs(engines: list[list[Word]]) -> list[Run]:
+    keyed = [[w for w in words if key(w.text)] for words in engines]
+    pivot, others = keyed[0], keyed[1:]
+    by_slot = [slots(pivot, other) for other in others]
+    out: list[Run] = []
+    open_run: list[list[Word]] | None = None
+    for i in range(len(pivot) + 1):
+        mine = [pivot[i]] if i < len(pivot) else []
+        theirs = [s[i] for s in by_slot]
+        agreed = bool(mine) and all(
+            len(t) == 1 and key(t[0].text) == key(mine[0].text) for t in theirs
+        )
+        if agreed:
+            if open_run is not None:
+                out.append(Run(False, tuple(tuple(v) for v in open_run)))
+                open_run = None
+            out.append(Run(True, ((pivot[i],),)))
+            continue
+        if not mine and not any(theirs):
+            continue
+        if open_run is None:
+            open_run = [[] for _ in engines]
+        open_run[0] += mine
+        for n, t in enumerate(theirs, 1):
+            open_run[n] += t
+    if open_run is not None:
+        out.append(Run(False, tuple(tuple(v) for v in open_run)))
+    return out
 
 
 def variant(words: tuple[Word, ...]) -> str:
     if not words:
         return NOTHING
-    return f"{' '.join(w.text for w in words)} {chance(words)}%"
+    text = " ".join(w.text for w in words)
+    chances = [w.logp for w in words if w.logp is not None]
+    if not chances:
+        return text
+    return f"{text} {round(100 * math.exp(min(chances)))}%"
 
 
-def notation(a: list[Word], b: list[Word]) -> str:
+def notation(engines: list[list[Word]]) -> str:
+    """The merged text; the first engine sets the agreed words' spelling."""
+    if not engines:
+        return ""
     parts = []
-    for run in runs(a, b):
+    for run in runs(engines):
         if run.agreed:
-            parts.append(run.a[0].text)
+            parts.append(run.variants[0][0].text)
         else:
-            parts.append(f"{{{variant(run.a)}|{variant(run.b)}}}")
+            parts.append("{" + "|".join(variant(v) for v in run.variants) + "}")
     return " ".join(parts)
 
 
 class Together:
-    """One utterance on two recognisers. Each frame goes to both at once; until the end the text
-    is the first's, at the end the notation."""
+    """One utterance on several recognisers, each taking every frame at once; engines that give
+    text only are added with `add` before the end. Until the end the text is the first's."""
 
-    def __init__(self, first: Utterance, second: Utterance) -> None:
-        for u in (first, second):
+    def __init__(self, names: list[str], utterances: list[Utterance]) -> None:
+        self._names, self._utterances = names, utterances
+        if len(utterances) > 1:
+            self._worded()
+        self._texts: dict[str, str] = {}
+        self._pool = ThreadPoolExecutor(max(1, len(utterances)), thread_name_prefix="merge")
+        self.engines: dict[str, str] = {}
+
+    def _worded(self) -> None:
+        """A merge needs every recogniser's words."""
+        for name, u in zip(self._names, self._utterances, strict=True):
             if not callable(getattr(u, "words", None)):
-                raise MergeError(f"{type(u).__name__} gives no words to merge")
-        self._first, self._second = first, second
-        self._pool = ThreadPoolExecutor(2, thread_name_prefix="merge")
+                raise MergeError(f"recogniser {name!r} gives no words to merge")
+
+    def add(self, name: str, text: str) -> None:
+        if name in self._names:
+            raise MergeError(f"engine {name!r} is already a recogniser here")
+        self._worded()
+        self._texts[name] = text
 
     def accept(self, samples: Samples) -> str:
-        other = self._pool.submit(self._second.accept, samples)
-        text = self._first.accept(samples)
-        other.result()
-        return text
+        texts = list(self._pool.map(lambda u: u.accept(samples), self._utterances))
+        return texts[0] if texts else ""
 
     def finish(self) -> str:
-        other = self._pool.submit(self._second.finish)
-        self._first.finish()
-        other.result()
-        a: Worded = self._first  # type: ignore[assignment]  # checked in __init__
-        b: Worded = self._second  # type: ignore[assignment]
-        return notation(list(a.words()), list(b.words()))
+        finals = list(self._pool.map(lambda u: u.finish(), self._utterances))
+        self.engines = dict(zip(self._names, finals, strict=True)) | self._texts
+        if len(self.engines) == 1 and finals:
+            return finals[0]  # one recogniser: its own text, nothing to merge
+        words: list[list[Word]] = [list(u.words()) for u in self._utterances]  # type: ignore[attr-defined]  # _worded checked
+        words += [text_words(t) for t in self._texts.values()]
+        return notation(words)
 
     def close(self) -> None:
         self._pool.shutdown(wait=True)

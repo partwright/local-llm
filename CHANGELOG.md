@@ -55,10 +55,11 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
   of 0.1 s frames (1.5 ms a frame on loopback against 0.28 ms in-process), OpenAI's
   `/v1/audio/transcriptions` for WAV at any rate, speech models pinned and downloaded like GGUFs,
   and the replacement list edited over `/admin/replacements`.
-- Two recognisers on one utterance (`recogniser=a&recogniser=b`, model `a+b`): frames go to both at
-  once, and the end's text keeps agreed words and writes each disagreement as both variants with
-  their chances, `{свет 93%|цвет 41%}`, for alisa's agent to settle. GigaAM and tinyasr give their
-  words with the doubt of their least sure letter token.
+- Engines merged on one stream (`recogniser` repeated, model `a+b` on the file route): every
+  recogniser takes each frame at once, a client adds text-only engines (alisa: Yandex's), and the
+  end's text keeps agreed words and writes each disagreement as every engine's variant with its
+  chance, `{свет 93%|цвет 41%|свет}`, for alisa's agent to settle; `done` carries each engine's
+  text. GigaAM and tinyasr give their words with the doubt of their least sure letter token.
 - `tinyasr-pipe` moved here from coderote with tinyasr vendored and patched for word doubt; built
   for the Mac into the bundle and, with `--phone`, for coderote's jniLibs. The Mac runs tinyasr.
 - sherpa-onnx's Python wheel for CPython 3.14 on musl aarch64, absent upstream, for GigaAM on the
