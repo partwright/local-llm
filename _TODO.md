@@ -26,3 +26,11 @@
 
 26.12.21 · impact: med · effort: 15m
 - 📋 Fill platforms/catalogue/mac.toml from the serving Mac's models.json: Qwen4 and Qwen3.6 pins
+
+26.12.22 · impact: med · effort: 1h
+- 📏 Android `[fit] margin_gb` measured on the S26: the Mac's 3 GiB on top of a 40 % share warns the
+  2B at 4.3 vs 2.3 GiB
+
+26.12.22 · impact: med · effort: 4h
+- 📱 Emulator rig `[rig.emulator]`: bundle, push into coderote by run-as, finds its lib dir, non-i8mm
+  llama-server, tests + restore + conformance
