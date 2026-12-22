@@ -1,0 +1,4 @@
+# What build.sh installs to build and repair the wheel; build-requirements.txt pins it by hash.
+setuptools
+wheel
+auditwheel
