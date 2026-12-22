@@ -21,7 +21,7 @@
   via llama-server --model-draft
 
 26.12.21 · impact: high · effort: 1w
-- 🧠 GPU cache of hot engram rows (72 B each, 16 hashed n-gram lookups a token), CPU on miss: Q8
+- 🧠 LRU GPU cache of the most used engram rows (72 B each, 16 hashed n-gram lookups a token), CPU on miss: Q8
   weights on GPU
 
 26.12.21 · impact: med · effort: 15m
