@@ -1,6 +1,7 @@
 """Speech on the server: named recognisers built from `[asr.recognisers.<name>]`, each loaded by
-the first utterance and released after `idle_unload_seconds` without one, and the postprocess
-list every text passes through in order."""
+the first utterance and released after `idle_unload_seconds` without one unless it is kept
+(`PUT /admin/recognisers/<name>/keep`, kept.py), and the postprocess list
+every text passes through in order."""
 
 from __future__ import annotations
 
@@ -14,6 +15,8 @@ import httpx
 
 from ..downloads import Progress
 from ..hub import Hub
+from ..kept import Kept
+from ..kept import Kind as KeptKind
 from ..plugins import Kind, Plugins, build_list, build_named
 from .models import FOLDER as MODELS_FOLDER
 from .models import Downloads, ModelFiles, Pins
@@ -65,6 +68,8 @@ class RecogniserState(TypedDict):
     model: str | None  # None: built in code, its files its own business
     downloaded: bool | None
     loaded: bool
+    # Loaded once its model is here and never released for being idle.
+    kept: bool
     utterances: int
     total_bytes: int
     bytes_on_disk: int
@@ -77,6 +82,7 @@ class _Held:
     model: ModelFiles | None
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     loaded: bool = False
+    kept: bool = False
     utterances: int = 0
     release: asyncio.Task[None] | None = None
 
@@ -120,6 +126,7 @@ class Speech:
         state: Path,
         plugins: Plugins | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
+        kept: Kept | None = None,
     ) -> None:
         """Raises when a table names no recogniser that loads or an option it does not take;
         a model not downloaded fails only its own utterances. `transport` stands in for the
@@ -144,6 +151,42 @@ class Speech:
             self.postprocess = build_list(Kind.POSTPROCESS, steps, "[asr] postprocess", context)
         if settings.default and settings.default not in self._held:
             raise SpeechError(f"[asr] default = {settings.default!r}: no such recogniser")
+        self._kept = kept or Kept(state)
+        for name, held in self._held.items():
+            held.kept = self._kept.get(KeptKind.RECOGNISER, name, False)
+
+    async def keep(self, name: str, kept: bool) -> RecogniserState:
+        """Keeps the recogniser loaded from now on, loading it if its model is here, or lets it
+        go after the usual idle time; the choice outlives a restart."""
+        held = self.held(name)
+        held.kept = kept
+        self._kept.set(KeptKind.RECOGNISER, name, kept)
+        if kept:
+            await self._load(name, held)
+        else:
+            async with held.lock:
+                if held.loaded and not held.utterances and not held.release:
+                    held.release = asyncio.create_task(self._release(held))
+        return self.state(name)
+
+    async def load_kept(self) -> None:
+        """Every kept recogniser whose model is here, loaded; a failure only logged."""
+        for name, held in self._held.items():
+            if held.kept:
+                await self._load(name, held)
+
+    async def _load(self, name: str, held: _Held) -> None:
+        async with held.lock:
+            if held.loaded or (held.model and held.model.missing()):
+                return
+            try:
+                utterance = await asyncio.to_thread(held.recogniser.start, ())
+                await asyncio.to_thread(utterance.close)
+            except Exception:
+                log.exception("recogniser %s could not be loaded to keep", name)
+                return
+            held.loaded = True
+            log.info("recogniser %s loaded to keep", name)
 
     def replacements(self) -> Path | None:
         """The owner's replacement list: the first wordfix's file, if one has a file."""
@@ -191,13 +234,13 @@ class Speech:
         finally:
             async with held.lock:
                 held.utterances -= 1
-                if not held.utterances and held.loaded:
+                if not held.utterances and held.loaded and not held.kept:
                     held.release = asyncio.create_task(self._release(held))
 
     async def _release(self, held: _Held) -> None:
         await asyncio.sleep(self.settings.idle_unload_s)
         async with held.lock:
-            if held.utterances or not held.loaded:
+            if held.utterances or not held.loaded or held.kept:
                 return
             await asyncio.to_thread(held.recogniser.close)
             held.loaded, held.release = False, None
@@ -214,6 +257,7 @@ class Speech:
             model=model.id if model else None,
             downloaded=not model.missing() if model else None,
             loaded=held.loaded,
+            kept=held.kept,
             utterances=held.utterances,
             total_bytes=model.total if model else 0,
             bytes_on_disk=model.bytes_on_disk() if model else 0,

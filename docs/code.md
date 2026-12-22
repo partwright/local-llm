@@ -5,6 +5,7 @@ One responsibility a module in `local_llm/`; `app.py` only wires them into route
 | module                                  | owns                                                                              |
 |-----------------------------------------|-----------------------------------------------------------------------------------|
 | `backends.py`                           | a server per model, by the name a request gives; models kept loaded               |
+| `kept.py`                               | which models stay loaded, set through the API, kept across restarts               |
 | `supervisor.py`                         | the llama-server process: load on demand, idle unload, never under a request      |
 | `launch.py`                             | where a model's server keeps slot files and its log; what speed is keyed by       |
 | `engine.py`                             | the `engine` seam: llama-server's argv and env, threads and core pinning          |
@@ -26,7 +27,7 @@ One responsibility a module in `local_llm/`; `app.py` only wires them into route
 | `asr/speech.py`                         | named recognisers: load on demand, idle release; the postprocess chain            |
 | `asr/sherpa.py`, `asr/pieces.py`        | GigaAM through sherpa-onnx with Silero parts; words spelled as hotword pieces     |
 | `asr/pipe.py`                           | a recogniser in a helper process on tinyasr-pipe's protocol                       |
-| `asr/merge.py`                          | engines on one utterance: agreed words, disputes as every engine's variant       |
+| `asr/merge.py`                          | engines on one utterance: agreed words, disputes as every engine's variant        |
 | `asr/numbers.py`                        | Russian number words as digits, for the merge's keys                              |
 | `tinyasr-pipe/`                         | the helper: Rust, tinyasr vendored with `tinyasr.patch`; `build.sh [--phone OUT]` |
 | `asr/models.py`                         | pinned speech models, their downloads into the state's `speech/`                  |

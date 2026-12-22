@@ -87,6 +87,10 @@ def feed(utterance: Utterance, samples: Samples) -> str:
     return utterance.finish()
 
 
+class Keep(BaseModel):
+    keep: bool
+
+
 class Opened:
     """The utterance a request reads, over every recogniser it names, and each recogniser's own,
     handed back at the end."""
@@ -248,6 +252,16 @@ def router(speech: Speech, guard: Any) -> APIRouter:
             raise HTTPException(404, str(e)) from e
         except (SpeechError, ModelError) as e:
             raise HTTPException(422, str(e)) from e
+
+    @admin.put(
+        "/recognisers/{name}/keep",
+        summary="Keep a recogniser loaded, or let it go when idle; saved across restarts",
+    )
+    async def keep(name: str, body: Keep) -> RecogniserState:
+        try:
+            return await speech.keep(name, body.keep)
+        except UnknownRecogniser as e:
+            raise HTTPException(404, str(e)) from e
 
     @admin.delete(
         "/recognisers/{name}", summary="Delete a recogniser's model files; 409 while in use"

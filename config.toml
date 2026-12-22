@@ -21,7 +21,8 @@ slot_cache_gb = 40
 
 # Each model's own values for the [server] keys above, plus:
 #   keep_loaded: loaded when the proxy starts and again whenever it is found down, beside any other
-#     model; one not kept replaces any other not kept, so two big ones never meet.
+#     model; one not kept replaces any other not kept, so two big ones never meet. PUT
+#     /admin/models/<name>/keep changes it at runtime, saved in the state's kept.json.
 #   unload_windows: local "HH:MM-HH:MM" spans (past midnight allowed) when a kept model may unload
 #     after idle_unload_minutes; empty: never.
 [models."qwen4-q4"]
@@ -127,7 +128,8 @@ postprocess = [
 ]
 
 # Recognisers by name, [asr.recognisers.<name>]; the platform overlay adds them. `model` names a
-# speech model in the file above; POST /admin/recognisers/<name>/download fetches it.
+# speech model in the file above; POST /admin/recognisers/<name>/download fetches it, and PUT
+# /admin/recognisers/<name>/keep holds it loaded past idle_unload_seconds.
 #   use = "sherpa-onnx": GigaAM through sherpa-onnx (the asr extra). Silero cuts speech at 0.3 s
 #     pauses into parts of at most 20 s; each is recognised while the next is spoken.
 #     threads: onnxruntime's threads; words: favoured in every utterance, beside a stream's own
