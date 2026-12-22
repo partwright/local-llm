@@ -1,19 +1,21 @@
 """Several engines on one utterance: recognisers that take every frame at once, and engines whose
 text the client sends (Yandex's, from alisa). The end's text is the first engine's words where all
-agree, and every engine's variant where any differs, with its chance when it has one, for a model
-to settle with the context it has: `включи {свет 93%|цвет 41%|свет} в спальне`
+agree, and every engine's variant where any differs, for a model to settle with the context it
+has: `включи <свет|цвет|свет> в спальне`; each recogniser's words keep their doubt beside it
 (docs/speech.md)."""
 
 from __future__ import annotations
 
-import math
+import dataclasses
 import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from typing import Any
 
-from .protocols import Samples, Utterance, Word
+from .protocols import Samples, Utterance, Word, Worded
 
 NOTHING = "∅"  # a variant where that engine heard no word
+OPEN, CLOSE = "<", ">"  # around a dispute's variants
 _NOT_WORD = re.compile(r"[^\w]")
 
 
@@ -108,13 +110,7 @@ def runs(engines: list[list[Word]]) -> list[Run]:
 
 
 def variant(words: tuple[Word, ...]) -> str:
-    if not words:
-        return NOTHING
-    text = " ".join(w.text for w in words)
-    chances = [w.logp for w in words if w.logp is not None]
-    if not chances:
-        return text
-    return f"{text} {round(100 * math.exp(min(chances)))}%"
+    return " ".join(w.text for w in words) if words else NOTHING
 
 
 def notation(engines: list[list[Word]]) -> str:
@@ -126,7 +122,7 @@ def notation(engines: list[list[Word]]) -> str:
         if run.agreed:
             parts.append(run.variants[0][0].text)
         else:
-            parts.append("{" + "|".join(variant(v) for v in run.variants) + "}")
+            parts.append(OPEN + "|".join(variant(v) for v in run.variants) + CLOSE)
     return " ".join(parts)
 
 
@@ -140,12 +136,13 @@ class Together:
             self._worded()
         self._texts: dict[str, str] = {}
         self._pool = ThreadPoolExecutor(max(1, len(utterances)), thread_name_prefix="merge")
-        self.engines: dict[str, str] = {}
+        # Each engine's text and, from a recogniser that gives them, its words with their doubt.
+        self.engines: dict[str, dict[str, Any]] = {}
 
     def _worded(self) -> None:
         """A merge needs every recogniser's words."""
         for name, u in zip(self._names, self._utterances, strict=True):
-            if not callable(getattr(u, "words", None)):
+            if not isinstance(u, Worded):
                 raise MergeError(f"recogniser {name!r} gives no words to merge")
 
     def add(self, name: str, text: str) -> None:
@@ -160,12 +157,16 @@ class Together:
 
     def finish(self) -> str:
         finals = list(self._pool.map(lambda u: u.finish(), self._utterances))
-        self.engines = dict(zip(self._names, finals, strict=True)) | self._texts
+        heard = [list(u.words()) if isinstance(u, Worded) else None for u in self._utterances]
+        for name, final, words in zip(self._names, finals, heard, strict=True):
+            self.engines[name] = {"text": final}
+            if words is not None:
+                self.engines[name]["words"] = [dataclasses.asdict(w) for w in words]
+        self.engines |= {name: {"text": text} for name, text in self._texts.items()}
         if len(self.engines) == 1 and finals:
             return finals[0]  # one recogniser: its own text, nothing to merge
-        words: list[list[Word]] = [list(u.words()) for u in self._utterances]  # type: ignore[attr-defined]  # _worded checked
-        words += [text_words(t) for t in self._texts.values()]
-        return notation(words)
+        merged = [w or [] for w in heard] + [text_words(t) for t in self._texts.values()]
+        return notation(merged)
 
     def close(self) -> None:
         self._pool.shutdown(wait=True)

@@ -57,12 +57,15 @@ merge. `Utterance.words()` gives each word's times and the log-probability of it
 that carries a letter or digit (a punctuation token's doubt is about the comma); a text-only
 engine's words have none. Every engine is aligned to the first recogniser by Levenshtein over keys
 (lower case, ё as е, no punctuation). A word all engines agree on is written once, as the first
-spells it; each run where any engine differs becomes `{<first's words> <p>%|<second's>
-<p>%|<text-only engine's>}` in engine order, `p` the run's least sure word, `∅` for no words.
-Nothing is decided here: the reader is a model with the conversation as context, alisa's agent.
+spells it; each run where any engine differs becomes `<first's words|second's|text-only
+engine's>` in engine order, `∅` for no words. Nothing is decided here: the reader is a model with
+the conversation as context, alisa's agent. The text has no chances: `done` hands each recogniser's
+words with their log-probabilities to the client, which keeps them.
 
-- The chances are each model's own and not calibrated against each other: on the coal clip below,
-  "higher chance wins" picked the reference's word in 14 of 29 disputes.
+- The chances stay out of the text: they are each model's own and not calibrated against each
+  other (on the coal clip below, "higher chance wins" picked the reference's word in 14 of 29
+  disputes), and inline alternatives with scores hurt small models without fine-tuning (arXiv
+  2401.02921).
 - Until the end the stream sends the first recogniser's text; both take each frame at once, in two
   threads.
 
@@ -77,7 +80,7 @@ disagreed in 60 places.
   f32 LE in, each to every recogniser at once; per frame JSON `{"text", "done", "spans"}` after
   postprocess, the first recogniser's text; a text frame `{"engine", "text"}` adds a text-only
   engine; the text frame `finish` ends with `done: true`, the merged text and `engines`, each
-  engine's own text; an error is `{"error"}` then a close (1008 for the client's fault, 1011 for the
+  engine's `{"text"}`, a recogniser's with `"words"`, each `{"text", "start", "end", "logp"}`; an error is `{"error"}` then a close (1008 for the client's fault, 1011 for the
   server's). Tailnet callers need the token in the handshake headers.
 - `POST /v1/audio/transcriptions`: OpenAI's multipart (`file`, `model` = recogniser name or two
   joined by `+`, `response_format` json or text). WAV, 16-bit PCM or f32 at any rate and channel

@@ -57,7 +57,7 @@ class Replacement(BaseModel):
     heard: list[str] = Field(description="How a recogniser hears it")
 
 
-def out(fixed: Fixed, done: bool, engines: dict[str, str] | None = None) -> dict[str, Any]:
+def out(fixed: Fixed, done: bool, engines: dict[str, Any] | None = None) -> dict[str, Any]:
     spans = [
         {"start": s.start, "end": s.end, "heard": s.heard, "sound": s.sound} for s in fixed.spans
     ]
@@ -131,7 +131,7 @@ def router(speech: Speech, guard: Any) -> APIRouter:
         {error} and a close. Several `recogniser`s each take every frame; a text frame
         {"engine", "text"} adds an engine whose text the client has, such as Yandex's. Until the
         end the text is the first recogniser's; `done` brings the merged text and `engines`, each
-        engine's own."""
+        engine's own text and a recogniser's words with their log-probabilities."""
         await ws.accept()
         opened = Opened(speech)
         names: list[str | None] = list(recogniser or [None])
