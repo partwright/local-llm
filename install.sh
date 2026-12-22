@@ -26,7 +26,7 @@ export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 domain=gui/$(id -u)
 
 # the proxy's own reading of the bundled config.toml under the Mac overlay and the state's override
-port=$(PYTHONPATH="$here/app" "$here/python/bin/python3" -B -c '
+port=$(PYTHONPATH="$here/app:$here/app/site" "$here/python/bin/python3" -B -c '
 import sys
 from pathlib import Path
 from local_llm.config import Config
