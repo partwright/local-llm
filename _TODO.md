@@ -55,5 +55,5 @@
   model load leave the phrase's path
 
 26.12.23 · impact: high · effort: 1d
-- 🔁 Saved conversations answer matched prefixes without a model call, or serve as speculative
-  draft paths for llama-server
+- 🔁 Saved conversations answer matched prefixes without a model call, or draft speculatively:
+  first check llama.cpp's n-gram lookup cache in b12977's llama-server
