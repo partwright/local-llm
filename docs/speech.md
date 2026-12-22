@@ -76,8 +76,8 @@ ms in-process. Same text both ways; one word split ("Ни чьих" for "Нич�
 whole-file transcription: 1.00 s cold (0.72 s of it the load), 0.24 s warm, 47x realtime; a
 stereo 44.1 kHz copy gives the same text. On the phone's emulator (design-phone.md), the same clip
 and probe, the server in coderote's process tree, 2026-12-22: GigaAM through our musl wheel
-([sherpa-onnx-musl](../../../dev_tools/sherpa-onnx-musl/docs/design.md)) gives the Mac's text, and
-tinyasr runs through `pipe` (coderote's `libtinyasr.so`, `command` from the state's config):
+([sherpa-musl.md](sherpa-musl.md)) gives the Mac's text, and tinyasr runs through `pipe` (coderote's
+`libtinyasr.so`, `command` from the state's config):
 
 | recogniser | WebSocket median | in-process median | added      |
 |------------|------------------|-------------------|------------|

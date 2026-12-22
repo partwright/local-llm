@@ -12,5 +12,9 @@ and its reasons. Private repository, checked out inside the lab.
 - `GET /admin/models` reports each model's `capabilities` as llama-server runs it (vision only with
   a projector flag), derived from its entry, never typed by hand; a capability found by checking the
   running server, not yet derived, gets a derivation and a test.
+- [`wheels/sherpa-onnx-musl/`](wheels/sherpa-onnx-musl) builds the phone's sherpa-onnx wheel. Every
+  input goes in its `pins.env` by digest, version or commit; its `check.sh`, run by ours, refuses an
+  apk package without a version. After a build, by hand: install the wheel into coderote's sysroot
+  on the emulator and run the GigaAM probe; the text must match the Mac's.
 - No employer names, namespaces or credentials in any file: the relay takes its namespace from
   `RELAY_NS`.

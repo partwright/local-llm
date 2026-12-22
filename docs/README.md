@@ -65,16 +65,16 @@ llama-server; any other path is forwarded to llama-server as is.
   runs is lost). Adding one pins the revision to its commit and downloads in the background,
   resuming after a restart; a file counts once its sha256 matches the hub's, since a download of the
   right size was corrupt twice. A split model (`-00001-of-0000N.gguf`) is named by its first part;
-  the rest download with it. Deleting one removes the files no other model uses; a loaded model
-  must be unloaded first.
+  the rest download with it. Deleting one removes the files no other model uses; a loaded model must
+  be unloaded first.
 - **Catalogue.** `GET /admin/catalogue` lists the platform's vetted models (the overlay's
   `[catalogue] vetted` file, such as [android.toml](../platforms/catalogue/android.toml)), each
   pinned to a commit and every file's sha256; `POST /admin/catalogue/<name>` registers one and
   downloads it with no Hugging Face API call. Beyond them, `GET /admin/catalogue/search?q=` is one
   search request (parameters, context, whether the template takes tools, licence), and `GET
   /admin/catalogue/pick?repo=&commit=` reads one hit's file list, picks the first of `[catalogue]
-  quants` at the repo's top (never `mmproj` or `mtp`), and returns its files and memory estimate
-  for `POST /admin/models`. Every request and redirect goes only to `[catalogue] hosts`.
+  quants` at the repo's top (never `mmproj` or `mtp`), and returns its files and memory estimate for
+  `POST /admin/models`. Every request and redirect goes only to `[catalogue] hosts`.
 - **Models side by side.** Each loaded model has its own llama-server, port (from `[server] port`
   up), slot queue and slot folder (`slots/<model>/`). A model with `keep_loaded` loads when the
   proxy starts and again whenever it is found down, beside any other; it unloads for idleness only
@@ -82,10 +82,8 @@ llama-server; any other path is forwarded to llama-server as is.
   while that one has requests in flight. Measured 2026-12-21 with Qwen4 (1 slot x 128k) and Qwen3.6
   (2 x 128k) both loaded: 26.2 and 22.0 GB resident, no swap; decode 49.4 and 61.5 tok/s each
   alone, 30.0 and 34.9 while both generate, since they share the memory bandwidth. Qwen3.6 at 1 slot
-  x 32k: 21.7 GB, the window
-barely costs memory. `POST /admin/load
-  {"model"}` loads one now, `POST /admin/unload {"model"}` frees one, or every loaded one without a
-  name.
+  x 32k: 21.7 GB, the window barely costs memory. `POST /admin/load {"model"}` loads one now, `POST
+  /admin/unload {"model"}` frees one, or every loaded one without a name.
 - **Status** (`GET /admin/status`) lists each loaded or kept model; per model, each slot live:
   restoring, queued (sent, not yet started by llama-server), prefilling with percent and tokens/s,
   decoding with tokens/s, saving, or idle, and whether it runs a turn or a prefix; plus the turns
@@ -136,3 +134,4 @@ Homebrew llama.cpp to upgrade under the measurements.
 - [Relay traps: dead tunnels, stale listeners, expired logins](relay.md)
 - [Code: which module owns what, probes, the state directory](code.md)
 - [Bench: a client's real requests on candidate models](bench.md)
+- [The musl sherpa-onnx wheel for the phone: why we build it, and how](sherpa-musl.md)

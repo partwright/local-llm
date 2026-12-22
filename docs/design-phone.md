@@ -34,10 +34,10 @@ the root gate's `python-pin` job (`.python-version`, 3.14), so a wheel built for
 | an app-owned copy of Alpine's       | isolates the server from an agent's `apk` changes, at the cost of shipping Python twice                                                         |
 
 The cost: the server depends on the agent's sysroot, and sherpa-onnx has no musl wheel upstream,
-hence [sherpa-onnx-musl](../../../dev_tools/sherpa-onnx-musl/docs/design.md). The Alpine binaries
-exec only through coderote's musl: their `PT_INTERP` is `/lib/ld-musl-aarch64.so.1`, absent on
-Android, and coderote's loader rewrites that on `execve`. So the tests' `sys.executable` children
-fail under a bare loader and pass inside the app.
+hence [sherpa-musl.md](sherpa-musl.md). The Alpine binaries exec only through coderote's musl: their
+`PT_INTERP` is `/lib/ld-musl-aarch64.so.1`, absent on Android, and coderote's loader rewrites that
+on `execve`. So the tests' `sys.executable` children fail under a bare loader and pass inside the
+app.
 
 ## llama-server
 

@@ -12,3 +12,7 @@ run = "probes/bench/models.sh"
 [rig.conformance]
 about = "the HTTP conformance suite against a live server, Mac or phone; args: --model <small model> [--base-url] [--token] [--target mac|phone|coderote] (conformance/README.md)"
 run = "conformance/run.sh"
+
+[rig.sherpa-wheel]
+about = "sherpa-onnx's musl aarch64 wheel for the phone, in Docker from wheels/sherpa-onnx-musl/pins.env, about an hour (docs/sherpa-musl.md)"
+run = "wheels/sherpa-onnx-musl/wheel.sh"

@@ -1,4 +1,4 @@
-# Why this builds sherpa-onnx, and how
+# The musl sherpa-onnx wheel: why we build it, and how
 
 local-llm's `sherpa-onnx` recogniser (GigaAM v4) runs in the same server on the Mac and on the
 phone, where the server runs on coderote's Alpine sysroot: CPython 3.14 on musl, aarch64, its site
@@ -6,12 +6,15 @@ installed from locked wheels with no compile step. sherpa-onnx publishes no musl
 every release through 2.0.4: manylinux and `android_24` only), and its CI skips musl on purpose
 (`CIBW_SKIP: ... *-musllinux*`). Upstream's answer to musl
 ([#1980](https://github.com/k2-fsa/sherpa-onnx/issues/1980), open since 2025-03): it can follow once
-onnxruntime ships a musl library, which onnxruntime does not. So this repository builds one,
-reproducibly, and publishes it for a pin by URL and sha256.
+onnxruntime ships a musl library, which onnxruntime does not. So
+[`wheels/sherpa-onnx-musl/`](../wheels/sherpa-onnx-musl/) builds one, reproducibly, in Docker on the
+Mac: `./wheel.sh` there, or `partlab rig sherpa-wheel`, about an hour, into
+`dist/local-llm/sherpa-onnx-musl/`. Into coderote's sysroot by hand for now.
 
 ## What the build does
 
-[`build.sh`](../build.sh), in the Alpine image [`pins.env`](../pins.env) names:
+[`build.sh`](../wheels/sherpa-onnx-musl/build.sh), in the Alpine image
+[`pins.env`](../wheels/sherpa-onnx-musl/pins.env) names:
 
 1. **onnxruntime from source, static.** The version upstream sherpa-onnx links (1.28.2). Its abseil,
    protobuf, re2 and onnx come from its own `cmake/deps.txt`, pinned by hash, and all of it merges
@@ -36,25 +39,27 @@ Two fixes, both upstream's code meeting Alpine 3.24's toolchain, not musl:
 
 Every input is pinned in `pins.env`: the image by index digest, the toolchain by apk version, both
 sources by full commit (a tag that moved fails the build), the Python build tools by hash
-([`build-requirements.txt`](../build-requirements.txt)). Timestamps come from `SOURCE_DATE_EPOCH`,
-the sherpa-onnx commit's time; `-ffile-prefix-map` keeps build paths out of the binary. The [publish
-workflow](../.github/workflows/publish.yml) builds twice on separate arm64 runners (free for public
-repositories, native, no emulation), releases only when both sha256 match, and attests the build's
-provenance. Started by hand, like the lab's android-build.
+([`build-requirements.txt`](../wheels/sherpa-onnx-musl/build-requirements.txt)). Timestamps come
+from `SOURCE_DATE_EPOCH`, the sherpa-onnx commit's time; `-ffile-prefix-map` keeps build paths out
+of the binary. Two builds matching byte for byte: not yet checked.
+
+It began as a public repository of its own, built twice on GitHub's arm64 runners and attested. Both
+are free only for public repositories, so inside private local-llm the build runs on the Mac and
+nothing is published.
 
 ## Alternatives weighed
 
 | Option                                                                | Why not                                                                                                                                                                                                          |
 |-----------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | Alpine's `onnxruntime` package, vendored by auditwheel                | works (built 2026-12-22, GigaAM gave the Mac's text), but 29 MB with abseil, protobuf, re2 and icu as separate libraries, onnxruntime stored three times (zip has no symlinks), and tied to Alpine's build of it |
-| A third-party static musl onnxruntime (RouHim/onnxruntime-static)     | MIT and attested, but one maintainer and an archive whose contents its page does not state; ours costs an hour of free CI                                                                                        |
+| A third-party static musl onnxruntime (RouHim/onnxruntime-static)     | MIT and attested, but one maintainer and an archive whose contents its page does not state; ours costs an hour of Docker                                                                                         |
 | Upstream's glibc binary under Alpine's `gcompat`, as a helper process | no wheel to build, but a second adapter beside `sherpa.py`, words fixed at start instead of per utterance, gcompat in coderote's sysroot, and untested                                                           |
 | Our own static helper on tinyasr-pipe's protocol                      | the same onnxruntime work plus C code, and the Mac and phone would take different paths                                                                                                                          |
 | Nothing: coderote keeps GigaAM in-process in Kotlin                   | then the server on the phone has no GigaAM, and speech.md's one path for every client breaks                                                                                                                     |
 
 ## Measured
 
-The vendored-Alpine experiment on the Android emulator (local-llm's
-[design-phone.md](../../../productivity/local-llm/docs/design-phone.md)): imports in coderote's
-sysroot, the Pushkin clip gives the Mac's exact text, 1.75 ms added a 0.1 s frame over the server's
-WebSocket. The static build's size and the same checks: [CHANGELOG.md](../CHANGELOG.md) once run.
+The vendored-Alpine experiment on the Android emulator ([design-phone.md](design-phone.md)): imports
+in coderote's sysroot, the Pushkin clip gives the Mac's exact text, 1.75 ms added a 0.1 s frame over
+the server's WebSocket. The static build's size and the same checks: [CHANGELOG.md](../CHANGELOG.md)
+once run.

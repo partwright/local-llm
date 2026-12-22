@@ -16,25 +16,24 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
 - `GET /admin/status` shows each slot live (restoring, prefilling with percent and rate, decoding
   with rate, saving) and the queue for a slot.
 - Adding a model warns when weights, KV cache and a margin pass the host's memory budget: Metal's
-  working set on the Mac, 40 % of `MemTotal` on Android, or a fixed size; an unreadable budget
-  stops the start.
-- Seams switch implementation by a config `use` table or an instance from code; a platform
-  overlay (`--platform mac|android`) sits between `config.toml` and the state's override.
-- The `engine` seam starts each model's server: llama-server with threads, core pinning (a hex
-  mask or the fastest cores from sysfs), `--batch-size`, extra flags and environment from config;
-  the Android overlay carries coderote's phone setup. The `progress` seam reads slot work from
-  `/slots` or the server's log, which also shows a cancelled request.
-- The `prefix` seam picks how a new conversation starts: `chain` (the Mac: leads and snapshots
-  where conversations part, `min_chars` moved from `[server]` to `[prefix]`) or `last-special`
-  (Android: coderote's one saved lead per model, nothing in the background).
+  working set on the Mac, 40 % of `MemTotal` on Android, or a fixed size; an unreadable budget stops
+  the start.
+- Seams switch implementation by a config `use` table or an instance from code; a platform overlay
+  (`--platform mac|android`) sits between `config.toml` and the state's override.
+- The `engine` seam starts each model's server: llama-server with threads, core pinning (a hex mask
+  or the fastest cores from sysfs), `--batch-size`, extra flags and environment from config; the
+  Android overlay carries coderote's phone setup. The `progress` seam reads slot work from `/slots`
+  or the server's log, which also shows a cancelled request.
+- The `prefix` seam picks how a new conversation starts: `chain` (the Mac: leads and snapshots where
+  conversations part, `min_chars` moved from `[server]` to `[prefix]`) or `last-special` (Android:
+  coderote's one saved lead per model, nothing in the background).
 - The fit counts KV as llama.cpp allocates it: Gemma's sliding-window layers hold a window, its
   shared layers none, and the header read stops at the architecture's keys (4 MB, not 16).
 - Models, storage and speed through the admin API: pinned Hugging Face revisions, sha256-checked
   downloads, per-group token and time sums.
 - A catalogue per platform: vetted models pinned in `platforms/catalogue/<name>.toml` (the phone's
-  seven from coderote), installed by name; Hugging Face's GGUF search and a pick of one hit's
-  4-bit file; split GGUFs download whole from their first part; downloads reach only the allowed
-  hosts.
+  seven from coderote), installed by name; Hugging Face's GGUF search and a pick of one hit's 4-bit
+  file; split GGUFs download whole from their first part; downloads reach only the allowed hosts.
 - Images: each Qwen4 entry loads its vision projector (`--mmproj`), and each model reports its
   capabilities as llama-server runs it.
 - `/claude` rewrites Claude's system prompt by rules per client version (Desktop's 23% shorter,
@@ -46,14 +45,18 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
 - Ships as one self-contained LocalLLM.app (Python, packages, llama.cpp b12977) with `partlab deploy
   local-llm:work`; state stays in `~/.config/partlab/local-llm/`.
 - Starts at login; tailnet callers need the token.
-- An HTTP conformance suite (`partlab rig local-llm conformance`) runs against a live server, Mac
-  or phone, and marks what today's coderote gate lacks as expected failures.
-- The `wordfix` postprocess, ported from coderote with identical output on 4000 generated lines:
-  the replacement list's mishearings, case endings and sound-alikes become the owner's spelling;
-  the list is the owner's copy in the state, the seed until then, edited one line at a time.
+- An HTTP conformance suite (`partlab rig local-llm conformance`) runs against a live server, Mac or
+  phone, and marks what today's coderote gate lacks as expected failures.
+- The `wordfix` postprocess, ported from coderote with identical output on 4000 generated lines: the
+  replacement list's mishearings, case endings and sound-alikes become the owner's spelling; the
+  list is the owner's copy in the state, the seed until then, edited one line at a time.
 - Speech in the server: named recognisers (`sherpa-onnx` GigaAM with Silero parts and hotwords,
-  `pipe` for tinyasr-pipe) loaded on demand and freed after 30 idle seconds, a WebSocket stream of
-  0.1 s frames (1.5 ms a frame on loopback against 0.28 ms in-process), OpenAI's
+  `pipe` for tinyasr-pipe) loaded on demand and freed after 30 idle seconds, a WebSocket stream
+  of 0.1 s frames (1.5 ms a frame on loopback against 0.28 ms in-process), OpenAI's
   `/v1/audio/transcriptions` for WAV at any rate, speech models pinned and downloaded like GGUFs,
   and the replacement list edited over `/admin/replacements`.
-- Not yet: the relay needs a live kubectl login.
+- sherpa-onnx's Python wheel for CPython 3.14 on musl aarch64, absent upstream, for GigaAM on the
+  phone: built in Docker from pinned sources with a static onnxruntime 1.28.2
+  (`wheels/sherpa-onnx-musl/`, `partlab rig local-llm sherpa-wheel`).
+- Not yet: the relay needs a live kubectl login; the static wheel checked on the emulator (the build
+  against Alpine's shared onnxruntime passed there).

@@ -1,7 +1,7 @@
 #!/bin/sh
-# Inside ALPINE_IMAGE on aarch64 (dist.sh starts it): onnxruntime built from source into one static
-# archive, then sherpa-onnx's cp314 musllinux wheel linked against it, into $OUT. docs/design.md has
-# the reasons for each step.
+# Inside ALPINE_IMAGE on aarch64 (wheel.sh starts it): onnxruntime built from source into one static
+# archive, then sherpa-onnx's cp314 musllinux wheel linked against it, into $OUT. local-llm's
+# docs/sherpa-musl.md has the reasons for each step.
 set -eu
 : "${OUT:?OUT names the directory the wheel goes to}"
 HERE=$(cd "$(dirname "$0")" && pwd -P)
@@ -12,12 +12,12 @@ JOBS=${JOBS:-$(( mem_jobs < $(nproc) ? (mem_jobs > 0 ? mem_jobs : 1) : $(nproc) 
 WORK=/work
 
 # shellcheck disable=SC2086  # a list of name=version words
-phase() { echo "== $(date -u +%T) $*"; }  # dist.sh's log: where the time goes
+phase() { echo "== $(date -u +%T) $*"; }  # wheel.sh's log: where the time goes
 phase toolchain
 apk add -q --no-cache $APK_PACKAGES
 mkdir -p "$WORK" "$OUT"
-# Compiler cache: dist.sh mounts a volume here, so a local rebuild recompiles only what changed. CI
-# starts it empty. Objects come out the same with or without it.
+# Compiler cache: wheel.sh mounts a volume here, so a rebuild recompiles only what changed.
+# Objects come out the same with or without it.
 export CCACHE_DIR=${CCACHE_DIR:-/ccache} CCACHE_MAXSIZE=5G CCACHE_COMPILERCHECK=content
 
 fetch() {  # <repo url> <tag> <commit> <dir>: a shallow tag checkout, refused unless it is the commit

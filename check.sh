@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 uv sync --quiet
 bash -n probes/bench/models.sh conformance/run.sh
+wheels/sherpa-onnx-musl/check.sh
 uvx ruff check local_llm tests probes conformance
 uvx ruff format --check local_llm tests conformance
 uvx pyright
