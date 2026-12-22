@@ -138,3 +138,4 @@ Homebrew llama.cpp to upgrade under the measurements.
 - [Code: which module owns what, probes, the state directory](code.md)
 - [Bench: a client's real requests on candidate models](bench.md)
 - [The musl sherpa-onnx wheel for the phone: why we build it, and how](sherpa-musl.md)
+- [Audio into the model: research for a projector and LoRA, side models first](audio-lora.md)
