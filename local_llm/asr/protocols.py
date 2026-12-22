@@ -24,6 +24,23 @@ class Utterance(Protocol):
     def close(self) -> None: ...
 
 
+@dataclass(frozen=True)
+class Word:
+    """A heard word: seconds from the utterance's start, and the log-probability of its least sure
+    letter-bearing token."""
+
+    text: str
+    start: float
+    end: float
+    logp: float
+
+
+class Worded(Protocol):
+    """An utterance that also gives its words, once `finish` has returned."""
+
+    def words(self) -> tuple[Word, ...]: ...
+
+
 class Recogniser(Protocol):
     """A loaded model; `start` opens one utterance, `close` frees the model."""
 

@@ -55,6 +55,12 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
   of 0.1 s frames (1.5 ms a frame on loopback against 0.28 ms in-process), OpenAI's
   `/v1/audio/transcriptions` for WAV at any rate, speech models pinned and downloaded like GGUFs,
   and the replacement list edited over `/admin/replacements`.
+- Two recognisers on one utterance (`recogniser=a&recogniser=b`, model `a+b`): frames go to both at
+  once, and the end's text keeps agreed words and writes each disagreement as both variants with
+  their chances, `{свет 93%|цвет 41%}`, for alisa's agent to settle. GigaAM and tinyasr give their
+  words with the doubt of their least sure letter token.
+- `tinyasr-pipe` moved here from coderote with tinyasr vendored and patched for word doubt; built
+  for the Mac into the bundle and, with `--phone`, for coderote's jniLibs. The Mac runs tinyasr.
 - sherpa-onnx's Python wheel for CPython 3.14 on musl aarch64, absent upstream, for GigaAM on the
   phone: built in Docker from pinned sources with a static onnxruntime 1.28.2
   (`wheels/sherpa-onnx-musl/`, `partlab rig local-llm sherpa-wheel`).

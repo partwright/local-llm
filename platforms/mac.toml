@@ -16,3 +16,13 @@ default = "gigaam"
 use = "sherpa-onnx"
 model = "gigaam-v4"
 threads = 4
+
+[asr.recognisers.tinyasr]
+# Telegram's streaming model beside GigaAM, for alisa's merged text: GPL-3.0, so its own process,
+# built by tinyasr-pipe/build.sh into bin/ (the bundle's Resources/app/bin/).
+use = "pipe"
+model = "tinyasr-en-ru-uk"
+command = "bin/tinyasr-pipe"
+languages = ["ru", "en"]
+start = "ru"
+threads = 4

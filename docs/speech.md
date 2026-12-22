@@ -40,18 +40,45 @@ spans.
   extra, imported only at load.
 - **`pipe`**: tinyasr-pipe's protocol, one process an utterance (`ready`, then u32 count + f32
   frames in, a line of whole text per frame out, count 0 ends), so a GPL model stays out of this
-  process. argv: `command`, the model's files in pinned order, `languages`, `start`, `threads`.
+  process. argv: `command`, the model's files in pinned order, `languages`, `start`, `threads`, and
+  `words` unless `words = false`: then the end's line is followed by a JSON array of words. A
+  relative `command` lies under the app folder (`bin/tinyasr-pipe`, from `tinyasr-pipe/build.sh`).
+- **The helper lives here**, coderote takes its phone build (`build.sh --phone <jniLibs>`): tinyasr
+  at upstream `fcb04d3` is vendored with [`tinyasr.patch`](../tinyasr-pipe/tinyasr.patch), which
+  gives each word the log-probability of its least sure token; upstream keeps it internal. To move
+  the pin: copy upstream's `src` over `vendor/tinyasr/src`, apply the patch, rebuild. The phone
+  keeps `words = false` until coderote ships this build.
+
+## Two recognisers, merged
+
+GigaAM and tinyasr err in different places, so their disagreement marks the words in doubt.
+`Utterance.words()` gives each word's times and the log-probability of its least sure token that
+carries a letter or digit (a punctuation token's doubt is about the comma). The two word lists are
+aligned by Levenshtein over keys (lower case, ё as е, no punctuation); agreed words are written
+once, as the first recogniser spells them, and each run of disagreement as `{<first's
+words> <p>%|<second's words> <p>%}`, `p` the run's least sure word, `∅` for no words. Nothing is
+decided here: the reader is a model with the conversation as context, alisa's agent.
+
+- The chances are each model's own and not calibrated against each other: on the coal clip below,
+  "higher chance wins" picked the reference's word in 14 of 29 disputes.
+- Until the end the stream sends the first recogniser's text; both take each frame at once, in two
+  threads.
+
+On this M1 Pro, 2026-12-22: 350 s of a phone-recorded Russian interview, GigaAM and tinyasr fed
+together in 1 s frames, took 127 s. With tinyasr's file mode on the same clip (the scratch run
+before this code), the two agreed on 516 words, of which `gpt-transcribe` wrote 503 the same, and
+disagreed in 60 places.
 
 ## Routes
 
-- `WS /v1/audio/stream?recogniser=<name>&word=<w>`: binary frames of f32 LE in; per frame JSON
-  `{"text", "done", "spans"}` after postprocess; the text frame `finish` ends with `done: true`; an
-  error is `{"error"}` then a close (1008 for the client's fault, 1011 for the server's). Tailnet
-  callers need the token in the handshake headers.
-- `POST /v1/audio/transcriptions`: OpenAI's multipart (`file`, `model` = recogniser name,
-  `response_format` json or text). WAV, 16-bit PCM or f32 at any rate and channel count: mixed to
-  mono, resampled linearly to 16 kHz in plain Python (no resampler wheel known for Android's
-  CPython; speech is band-limited far below either rate), fed in 1 s frames.
+- `WS /v1/audio/stream?recogniser=<name>&word=<w>`, a second `recogniser` to merge: binary frames of
+  f32 LE in; per frame JSON `{"text", "done", "spans"}` after postprocess; the text frame `finish`
+  ends with `done: true`; an error is `{"error"}` then a close (1008 for the client's fault, 1011
+  for the server's). Tailnet callers need the token in the handshake headers.
+- `POST /v1/audio/transcriptions`: OpenAI's multipart (`file`, `model` = recogniser name or two
+  joined by `+`, `response_format` json or text). WAV, 16-bit PCM or f32 at any rate and channel
+  count: mixed to mono, resampled linearly to 16 kHz in plain Python (no resampler wheel known for
+  Android's CPython; speech is band-limited far below either rate), fed in 1 s frames.
 - `GET /admin/recognisers`: each one's model, downloaded, loaded, bytes, download progress; `POST
   /admin/recognisers/<name>/download`; `DELETE /admin/recognisers/<name>` (409 in use).
 - `/admin/replacements`: the wordfix list, `GET` entries, `POST` heard forms onto a spelling, `PUT

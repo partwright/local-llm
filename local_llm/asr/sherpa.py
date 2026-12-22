@@ -11,7 +11,7 @@ from typing import Any
 
 from .models import ModelFiles
 from .pieces import Pieces, clean, hotwords
-from .protocols import RATE, Samples
+from .protocols import RATE, Samples, Word
 
 log = logging.getLogger(__name__)
 
@@ -100,6 +100,23 @@ class Sherpa:
             self._recognizer = self._pieces = None  # the bindings free it with the last reference
 
 
+def words_of(
+    tokens: list[str], times: list[float], logps: list[float], offset: float
+) -> list[Word]:
+    """sherpa's tokens (a space or "▁" starts a word) as words; a word's doubt is its least sure
+    token with a letter or digit, since a punctuation token's doubt is about the comma."""
+    out: list[Word] = []
+    for token, at, logp in zip(tokens, times, logps or [0.0] * len(tokens), strict=False):
+        t = offset + at
+        known = logp if any(c.isalnum() for c in token) else 0.0
+        if token.startswith((" ", "▁")) or not out:
+            out.append(Word(token.lstrip(" ▁"), t, t, known))
+        else:
+            last = out[-1]
+            out[-1] = Word(last.text + token, last.start, t, min(last.logp, known))
+    return [w for w in out if w.text]
+
+
 def join_parts(parts: list[str]) -> str:
     return " ".join(p.strip() for p in parts if p.strip())
 
@@ -110,6 +127,7 @@ class Dictating:
         self._hotwords = hotwords
         self._detector: Any = owner.voice()
         self._parts: list[str] = []
+        self._words: list[Word] = []
         self._tail = Samples("f")  # Silero reads whole windows; the rest waits for more
 
     def accept(self, samples: Samples) -> str:
@@ -131,17 +149,25 @@ class Dictating:
         self._drain()
         return join_parts(self._parts)
 
+    def words(self) -> tuple[Word, ...]:
+        return tuple(self._words)
+
     def close(self) -> None:
         self._detector = None
 
     def _drain(self) -> None:
         while not self._detector.empty():
-            self._parts.append(self._recognise(self._detector.front.samples))
+            front = self._detector.front
+            self._parts.append(self._recognise(front.samples, front.start / RATE))
             self._detector.pop()
 
-    def _recognise(self, samples: list[float]) -> str:
+    def _recognise(self, samples: list[float], offset: float) -> str:
         r = self._recognizer
         stream = r.create_stream(hotwords=self._hotwords) if self._hotwords else r.create_stream()
         stream.accept_waveform(RATE, samples)
         r.decode_stream(stream)
-        return str(stream.result.text)
+        result = stream.result
+        self._words += words_of(
+            list(result.tokens), list(result.timestamps), list(result.ys_log_probs), offset
+        )
+        return str(result.text)

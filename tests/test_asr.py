@@ -1,5 +1,6 @@
 """Speech: plugins by name and in a list, the overlay merge, pinned speech models, hotword pieces,
-WAV input, the postprocess chain, load on demand and idle release, the pipe helper, the routes."""
+WAV input, the postprocess chain, load on demand and idle release, the pipe helper, words and their
+merge, the routes."""
 
 import asyncio
 import hashlib
@@ -18,10 +19,12 @@ from starlette.websockets import WebSocketDisconnect
 
 from local_llm.app import create_app
 from local_llm.asr.audio import AudioError, frame, mono, read_wav, resample, to_speech
+from local_llm.asr.merge import NOTHING, notation
 from local_llm.asr.models import ModelError, NotDownloaded, Pins
 from local_llm.asr.pieces import Pieces, clean, hotwords
 from local_llm.asr.pipe import Pipe, PipeError
-from local_llm.asr.protocols import Fixed, Samples, Span
+from local_llm.asr.protocols import Fixed, Samples, Span, Word
+from local_llm.asr.sherpa import words_of
 from local_llm.asr.speech import Settings, Speech, SpeechError, chain
 from local_llm.config import Config, merge
 from local_llm.plugins import BUILTIN, Kind, PluginError, Plugins, build, build_list, build_named
@@ -302,7 +305,7 @@ def test_code_instances_win_over_config(tmp_path: Path) -> None:
 HELPER = """#!{python}
 import struct, sys
 args = sys.argv[1:]
-if args[-3] == "fail":
+if "fail" in args:
     sys.stderr.write("no such language")
     sys.exit(1)
 print("ready", flush=True)
@@ -314,6 +317,8 @@ while True:
     n = struct.unpack("<I", head)[0]
     if n == 0:
         print(f"end {{total}} {{' '.join(args)}}", flush=True)
+        if args[-1] == "words":
+            print('[{{"text": "т", "start": 0.0, "end": 0.5, "logp": -0.1}}]', flush=True)
         break
     data = sys.stdin.buffer.read(4 * n)
     total += sum(struct.unpack(f"<{{n}}f", data))
@@ -339,8 +344,33 @@ def test_the_pipe_speaks_tinyasr_pipes_protocol(tmp_path: Path) -> None:
     assert u.accept(Samples("f", [1.0, 2.0])) == "3"
     assert u.accept(Samples("f")) == "3"  # nothing to send
     assert u.accept(Samples("f", [0.5])) == "3.5"
-    assert u.finish() == f"end 3.5 {tmp_path}/speech/m/asr.gz {tmp_path}/speech/m/vad.gz ru,en ru 2"
+    end = f"end 3.5 {tmp_path}/speech/m/asr.gz {tmp_path}/speech/m/vad.gz ru,en ru 2 words"
+    assert u.finish() == end
+    assert u.words() == (Word("т", 0.0, 0.5, -0.1),)
     u.close()
+    old = pipe(tmp_path, words=False).start()  # a helper built before words takes five arguments
+    assert old.finish().endswith(" 2")
+    assert old.words() == ()
+    old.close()
+
+
+def test_two_recognisers_merge_into_agreed_words_and_disputes_with_chances() -> None:
+    def said(text: str, logp: float = -0.1) -> list[Word]:
+        return [Word(w, i, i + 1, logp) for i, w in enumerate(text.split())]
+
+    a = said("Включи свет в спальне.")
+    b = said("включи цвет в спальни", -0.9)
+    assert notation(a, b) == "Включи {свет 90%|цвет 41%} в {спальне. 90%|спальни 41%}"
+    assert notation(said("ну да"), said("да")) == f"{{ну 90%|{NOTHING}}} да"
+    assert notation(said("Ёлка, да"), said("елка да")) == "Ёлка, да"  # case, ё, commas aside
+    assert notation([], []) == ""
+
+
+def test_gigaam_tokens_become_words_doubted_by_their_letters() -> None:
+    tokens, times = [" Я", " Вла", "ди", "мир", ","], [0.0, 0.3, 0.4, 0.5, 0.6]
+    words = words_of(tokens, times, [-0.2, -0.1, -0.7, -0.3, -5.0], offset=10.0)
+    assert words == [Word("Я", 10.0, 10.0, -0.2), Word("Владимир,", 10.3, 10.6, -0.7)]
+    assert words_of([" а"], [0.0], [], 0.0) == [Word("а", 0.0, 0.0, 0.0)]  # no log-probs given
 
 
 def test_a_failing_helper_reports_its_stderr(tmp_path: Path) -> None:
@@ -428,6 +458,27 @@ def test_a_transcription_takes_openais_form(tmp_path: Path) -> None:
         assert post_wav(c, clip, response_format="srt").status_code == 400
         assert post_wav(c, b"nope").status_code == 400
         assert post_wav(c, clip, model="whisper-1").status_code == 404
+
+
+def test_two_recognisers_merge_on_the_stream_and_the_file_route(tmp_path: Path) -> None:
+    says = {
+        "a": {"use": "tests.fakes:Saying", "says": "свет в спальне", "logp": -0.1},
+        "b": {"use": "tests.fakes:Saying", "says": "цвет в спальне", "logp": -0.5},
+        "c": {"use": "tests.fakes:Counting"},
+    }
+    asr = Settings(default="a", recognisers=says)
+    merged = "{свет 90%|цвет 61%} в спальне"
+    with TestClient(app_with(tmp_path, asr)) as c:
+        with c.websocket_connect("/v1/audio/stream?recogniser=a&recogniser=b") as ws:
+            ws.send_bytes(array("f", [0.0] * 1600).tobytes())
+            assert ws.receive_json()["text"] == "1600"  # the first's text until the end
+            ws.send_text("finish")
+            assert ws.receive_json() == {"text": merged, "done": True, "spans": []}
+        clip = wav_bytes([0] * 1600, 16000, 1)
+        assert post_wav(c, clip, model="a+b").json()["text"] == merged
+        assert post_wav(c, clip, model="a+c").status_code == 422  # Counting gives no words
+        assert post_wav(c, clip, model="a+b+c").status_code == 422
+        assert post_wav(c, clip, model="a+x").status_code == 404
 
 
 def test_the_replacement_list_is_edited_line_by_line(tmp_path: Path) -> None:

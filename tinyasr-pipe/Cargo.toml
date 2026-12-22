@@ -1,0 +1,21 @@
+[package]
+name = "tinyasr-pipe"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+# Telegram's on-device recogniser at upstream commit fcb04d3b46fde69a6f73461a75567f94d613f0f9 (the
+# models in platforms/speech/models.toml), vendored with tinyasr.patch: each word's weakest token.
+tinyasr = { path = "vendor/tinyasr" }
+# The models ship gzipped. Inflate only: crates with build scripts fail on the phone, where a
+# static build script cannot start the dynamic rustc.
+miniz_oxide = "0.8"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true
