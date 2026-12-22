@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from local_llm.app import create_app
+from local_llm.asr import numbers
 from local_llm.asr.audio import AudioError, frame, mono, read_wav, resample, to_speech
 from local_llm.asr.merge import NOTHING, notation, text_words
 from local_llm.asr.models import ModelError, NotDownloaded, Pins
@@ -466,6 +467,26 @@ def test_a_transcription_takes_openais_form(tmp_path: Path) -> None:
         assert post_wav(c, clip, response_format="srt").status_code == 400
         assert post_wav(c, b"nope").status_code == 400
         assert post_wav(c, clip, model="whisper-1").status_code == 404
+
+
+def test_a_spelled_number_agrees_with_its_digits() -> None:
+    assert [
+        numbers.value(t.split())
+        for t in ("пятнадцать", "двадцать пять", "две тысячи двадцать шесть", "сто", "тысяча")
+    ] == [15, 25, 2026, 100, 1000]
+    assert [
+        numbers.value(t.split()) for t in ("пять пять", "двадцать сто", "ноль пять", "свет", "")
+    ] == [None] * 5
+    assert numbers.value(["Пятнадцати,"]) == 15  # case, punctuation, an oblique form
+
+    def said(text: str) -> list[Word]:
+        return [Word(w, i, i + 1, -0.1) for i, w in enumerate(text.split())]
+
+    gigaam = said("Поставь таймер на 25 минут.")
+    yandex = text_words("поставь таймер на двадцать пять минут")
+    assert notation([gigaam, yandex]) == "Поставь таймер на 25 минут."
+    assert notation([said("на 15 минут"), text_words("на пять минут")]) == "на <15|пять> минут"
+    assert notation([said("пять пять"), said("5 5")]) == "пять пять"
 
 
 def test_two_recognisers_merge_on_the_stream_and_the_file_route(tmp_path: Path) -> None:

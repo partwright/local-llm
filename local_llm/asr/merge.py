@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
 
+from . import numbers
 from .protocols import Samples, Utterance, Word, Worded
 
 NOTHING = "∅"  # a variant where that engine heard no word
@@ -24,7 +25,11 @@ class MergeError(RuntimeError):
 
 
 def key(text: str) -> str:
-    """What two engines must both write to agree: case, ё and punctuation aside."""
+    """What two engines must both write to agree: case, ё and punctuation aside, a spelled
+    number as its digits."""
+    spelled = numbers.value(text.split())
+    if spelled is not None:
+        return str(spelled)
     return _NOT_WORD.sub("", text.lower().replace("ё", "е"))
 
 
@@ -80,7 +85,7 @@ class Run:
 
 
 def runs(engines: list[list[Word]]) -> list[Run]:
-    keyed = [[w for w in words if key(w.text)] for words in engines]
+    keyed = [[w for w in numbers.group(words) if key(w.text)] for words in engines]
     pivot, others = keyed[0], keyed[1:]
     by_slot = [slots(pivot, other) for other in others]
     out: list[Run] = []
