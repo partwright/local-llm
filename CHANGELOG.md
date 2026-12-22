@@ -59,7 +59,7 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
   recogniser takes each frame at once, a client adds text-only engines (alisa: Yandex's), and the
   end's text keeps agreed words and writes each disagreement as every engine's variant,
   `<свет|цвет|свет>`, for alisa's agent to settle; `done` carries each engine's text and each
-  recogniser's words with their log-probabilities. GigaAM and tinyasr give their words with the doubt of their least sure letter token.
+  recogniser's words with their log-probabilities. A spelled number agrees with its digits. GigaAM and tinyasr give their words with the doubt of their least sure letter token.
 - `tinyasr-pipe` moved here from coderote with tinyasr vendored and patched for word doubt; built
   for the Mac into the bundle and, with `--phone`, for coderote's jniLibs. The Mac runs tinyasr.
 - sherpa-onnx's Python wheel for CPython 3.14 on musl aarch64, absent upstream, for GigaAM on the

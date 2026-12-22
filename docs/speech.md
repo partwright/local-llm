@@ -56,7 +56,7 @@ adds engines whose text it already has, such as Yandex's in alisa, so every engi
 merge. `Utterance.words()` gives each word's times and the log-probability of its least sure token
 that carries a letter or digit (a punctuation token's doubt is about the comma); a text-only
 engine's words have none. Every engine is aligned to the first recogniser by Levenshtein over keys
-(lower case, ё as е, no punctuation). A word all engines agree on is written once, as the first
+(lower case, ё as е, no punctuation, a spelled Russian number as its digits: Yandex writes «пятнадцать» where GigaAM writes 15, and without it every number was a dispute). A word all engines agree on is written once, as the first
 spells it; each run where any engine differs becomes `<first's words|second's|text-only
 engine's>` in engine order, `∅` for no words. Nothing is decided here: the reader is a model with
 the conversation as context, alisa's agent. The text has no chances: `done` hands each recogniser's
