@@ -1,9 +1,10 @@
-# Releases: the phone's natives, built by CI
+# Releases: the phone's natives and the Mac's app, built by CI
 
 coderote runs this server on the phone, which needs three things built for aarch64 musl:
 llama-server, tinyasr-pipe and a Python site with a sherpa-onnx wheel that PyPI lacks
 ([sherpa-musl.md](sherpa-musl.md)). local-llm owns all three, and a GitHub release carries them, so
-coderote downloads pinned assets by hash and nobody builds a native by hand.
+coderote downloads pinned assets by hash and nobody builds a native by hand. The same release
+carries LocalLLM.app for the second MacBook, so a deploy downloads it instead of building on a Mac.
 
 ## The assets
 
@@ -15,19 +16,22 @@ A tag `v<version>`, equal to `pyproject.toml`'s version, publishes a release wit
 | `tinyasr-pipe-aarch64-musl`           | static executable, `tinyasr-pipe/build.sh --phone`; GPL-3.0-or-later    |
 | `site-cp314-musllinux-aarch64.tar.gz` | `site/`: `uv.lock`'s wheels with the `asr` extra, our musl sherpa-onnx  |
 | `local-llm-src.tar.gz`                | `git archive` of `local_llm/`, `config.toml`, `platforms/`              |
-| `SHA256SUMS`                          | over the four above                                                     |
+| `LocalLLM-macos-arm64.tar.gz`         | `LocalLLM.app` by `dist.sh --public`, symlinks kept, context unrendered |
+| `SHA256SUMS`                          | over the five above, `<sha256>  <name>` per line                        |
 
-These names are coderote's contract: renaming one breaks its download. coderote runs the sysroot's
-`python3` with `PYTHONPATH=<src>:<site>` and `python -m local_llm --platform android --server <its
-llama-server>`. The bundled rules keep their `{{user_context}}` placeholders: the owner's context
-lives outside the repository, so a public asset cannot carry it.
+The first four names are coderote's contract: renaming one breaks its download. coderote runs the
+sysroot's `python3` with `PYTHONPATH=<src>:<site>` and `python -m local_llm --platform android
+--server <its llama-server>`. The bundled rules keep their `{{user_context}}` placeholders: the
+owner's context lives outside the repository, so a public asset cannot carry it; `ship.sh` renders
+it into the Mac app with `context.sh` before the rsync ([deploy](README.md#deploy)).
 
 ## How
 
 [`release.sh OUT`](../release.sh) builds everything;
 [`release.yml`](../.github/workflows/release.yml) runs it on `ubuntu-24.04-arm` (a repository
-variable `ARM64_RUNNER` names another) and publishes on a tag. A manual run only uploads the assets
-as an artifact.
+variable `ARM64_RUNNER` names another), and `dist.sh --public` on `macos-15` (`MACOS_ARM64_RUNNER`),
+free for a public repository. On a tag a third job waits for both, writes one `SHA256SUMS` over all
+five assets and publishes them together. A manual run only uploads each job's assets as an artifact.
 
 - **llama-server**: [`natives/llama/`](../natives/llama), moved from coderote: llama.cpp by commit
   and archive hash in `pins.env`, built by `build.sh` on an aarch64 musl host with g++, cmake and
@@ -44,6 +48,9 @@ as an artifact.
   runner; PyPI's `sherpa-onnx` and `sherpa-onnx-core` are left out for our wheel. Scripts (`bin/`)
   go: their shebangs name the build host. Archived sorted, owned by root, modes 644 and 755, dated
   by the commit.
+- **LocalLLM.app**: what `dist.sh` builds on the owner's Mac ([deploy](README.md#deploy)) minus the
+  context; CI caches llama.cpp's macOS tarball by its build and cargo by `Cargo.lock`. Tarred with
+  `COPYFILE_DISABLE`, so no AppleDouble files; no codesign, `install.sh` signs ad hoc on the host.
 - **Missing toolchain**: each script exits 77 (no uv, no cargo or musl target, no musl g++ and no
   Docker); `release.sh` refuses uncommitted changes in the source it archives.
 
@@ -53,5 +60,6 @@ as an artifact.
   twice, every asset byte-identical; the site's `pydantic_core` (`musllinux_1_1`) imports on the
   sysroot's Python; actionlint 1.7.12 passes the workflow.
 - Only CI proves: Docker builds of llama-server and the wheel on the runner, the cache, `gh
-  release`. After the first release, by hand: coderote's download on the emulator and the GigaAM
-  probe ([CLAUDE.md](../CLAUDE.md)).
+  release`, `dist.sh --public` on the macOS runner and `ship.sh` against a real release. After the
+  first release, by hand: coderote's download on the emulator and the GigaAM probe
+  ([CLAUDE.md](../CLAUDE.md)).
