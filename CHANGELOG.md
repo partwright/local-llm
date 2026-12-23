@@ -72,6 +72,8 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
   asked for its words line, and the merge keys on the text, which before got no words at all.
 - `tinyasr-pipe` moved here from coderote with tinyasr vendored and patched for word doubt; built
   for the Mac into the bundle and, with `--phone`, for the phone's release. The Mac runs tinyasr.
+- A stream reply stays flat with length: wordfix finds candidates by a first-word index (1411 chars:
+  274 ms a reply before, 5 ms after), and frames that queued behind a slow reply get one answer.
 - sherpa-onnx's Python wheel for CPython 3.14 on musl aarch64, absent upstream, for GigaAM on the
   phone: built in Docker from pinned sources with a static onnxruntime 1.28.2
   (`wheels/sherpa-onnx-musl/`, `partlab rig local-llm sherpa-wheel`).
@@ -85,8 +87,8 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
   moves the build and its hash together.
 - v0.1.1 builds the wheel's re2, which v0.1.0 left undefined so sherpa-onnx failed at import on the
   phone; the wheel build now imports it before it ships.
-- v0.1.3 stubs the two TTS names upstream left out with TTS off, which stopped v0.1.1's build at
-  the import check.
+- v0.1.3 stubs the two TTS names upstream left out with TTS off, which stopped v0.1.1's build at the
+  import check.
 - The release also carries the Mac's LocalLLM.app (`LocalLLM-macos-arm64.tar.gz`, built on a
   `macos-15` runner by `dist.sh --public`), and one `SHA256SUMS` over all five assets. `ship.sh`
   deploys that release, checked by hash, with the owner's context rendered in by the new

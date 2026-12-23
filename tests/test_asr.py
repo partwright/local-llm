@@ -31,7 +31,7 @@ from local_llm.asr.sherpa import words_of
 from local_llm.asr.speech import Settings, Speech, SpeechError, chain
 from local_llm.config import Config, merge
 from local_llm.plugins import BUILTIN, Kind, PluginError, Plugins, build, build_list, build_named
-from tests.fakes import Counting, FakeBudget, FakeEngine, config
+from tests.fakes import Counting, FakeBudget, FakeEngine, Gated, config
 
 ROOT = Path(__file__).resolve().parent.parent
 REMOTE = {"x-forwarded-for": "100.64.0.1"}
@@ -428,6 +428,27 @@ def test_a_stream_answers_every_frame_then_finishes(tmp_path: Path) -> None:
         assert Counting.instances[-1].starts == [("a", "b")]
         state = c.get("/admin/recognisers").json()[0]
         assert state["utterances"] == 0 and state["loaded"]
+
+
+def test_frames_that_queue_behind_a_slow_reply_get_one_answer_in_order(tmp_path: Path) -> None:
+    Gated.calls.clear()
+    Gated.opened.clear()
+    asr = counting(postprocess=[{"use": "tests.fakes:Gated"}])
+    with (
+        TestClient(app_with(tmp_path, asr)) as c,
+        c.websocket_connect("/v1/audio/stream?recogniser=c") as ws,
+    ):
+        for _ in range(4):
+            ws.send_bytes(array("f", [0.0] * 1600).tobytes())
+        ws.send_text("finish")
+        Gated.opened.set()
+        first = ws.receive_json()
+        replies = [first]
+        while not replies[-1]["done"]:
+            replies.append(ws.receive_json())
+    assert first["text"] == "1600"
+    # the three frames read while the first reply waited: one answer, nothing lost or reordered
+    assert [r["text"] for r in replies[1:]] == ["6400", "6400."]
 
 
 def test_a_stream_error_is_a_message_then_a_close(tmp_path: Path) -> None:

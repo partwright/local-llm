@@ -181,3 +181,14 @@ def test_a_hand_edit_is_read_on_the_next_apply(tmp_path: Path):
     path.write_text("Herdr = хердр\nQuiet = квайт\n", encoding="utf-8")
     assert fix.apply("квайт").text == "Quiet"
     assert fix.size == 2
+
+
+def test_a_long_text_against_the_seed_list_stays_well_inside_a_streaming_frame():
+    import time
+
+    seeded = WordFix()  # the shipped list: ~100 entries, as a phone's
+    text = "Сейчас я диктую через гигаам и смотрю как кодрот работает с локальной моделью. " * 20
+    start = time.perf_counter()
+    seeded.apply(text)
+    # 1580 chars took 317 ms before forms were indexed by first word, 4 ms after (S26)
+    assert time.perf_counter() - start < 0.1

@@ -25,6 +25,14 @@ rewrite its open tail), `finish()`, `close()`. Samples are `array('f')`, 16 kHz 
 postprocess` list runs in order, and a later step's replacement moves or drops an earlier step's
 spans.
 
+Every stream reply carries the whole text fixed again, so the reply's cost grows with the text and
+must stay under a frame (coderote sends 0.1 s). Wordfix indexes its forms by a first word's stems
+and sound ends and computes each word's stems once: 1580 chars went from 317 ms to 4 ms on the S26,
+same output as the old scan on 3000 random texts of listed forms and noise. Frames that queue behind
+a slow reply, such as a tinyasr decode spike (up to 880 ms on its 0.1 s frames), are read together
+and answered once, so a spike never leaves a backlog. tinyasr's own `finish` grows with the
+utterance (196 ms at 11 s, 637 ms at 135 s): its paragraph pass rereads every committed piece.
+
 - **Named recognisers**: `[asr.recognisers.<name>]`, each a `use` table; `model` names a pinned
   model and becomes its files. A later layer's table with `use` replaces that recogniser, without it
   tunes options; the postprocess list is replaced whole. `Plugins(recognisers=...)` from code wins
@@ -91,11 +99,12 @@ disagreed in 60 places.
   postprocess, the first recogniser's text; a text frame `{"engine", "text"}` adds a text-only
   engine; each `skip=<w>` is cut from the start of every engine's final text before the merge (a
   wake word Yandex's text already lacks would open every merge with a dispute); with `agree=<n>` a
-  dispute that n engines settle alike (by the same key) is their words alone, a tie stays a dispute, and engines that heard nothing there never settle it;
-  the text frame `finish` ends with `done: true`, the merged text and `engines`, each engine's
-  `{"text"}`, a recogniser's with `"words"`, each `{"text", "start", "end", "logp"}` as its word
-  fields allow; an error is `{"error"}` then a close (1008 for the client's fault, 1011 for the
-  server's). Tailnet callers need the token in the handshake headers.
+  dispute that n engines settle alike (by the same key) is their words alone, a tie stays a dispute,
+  and engines that heard nothing there never settle it; the text frame `finish` ends with `done:
+  true`, the merged text and `engines`, each engine's `{"text"}`, a recogniser's with `"words"`,
+  each `{"text", "start", "end", "logp"}` as its word fields allow; an error is `{"error"}` then a
+  close (1008 for the client's fault, 1011 for the server's). Tailnet callers need the token in the
+  handshake headers.
 - `POST /v1/audio/transcriptions`: OpenAI's multipart (`file`, `model` = recogniser name or two
   joined by `+`, `response_format` json or text). WAV, 16-bit PCM or f32 at any rate and channel
   count: mixed to mono, resampled linearly to 16 kHz in plain Python (no resampler wheel known for

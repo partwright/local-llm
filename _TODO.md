@@ -55,20 +55,20 @@
   model load leave the phrase's path
 
 26.12.23 · impact: high · effort: 1d
-- 🔁 Saved conversations answer matched prefixes without a model call, or draft speculatively:
-  first check llama.cpp's n-gram lookup cache in b12977's llama-server
+- 🔁 Saved conversations answer matched prefixes without a model call, or draft speculatively: first
+  check llama.cpp's n-gram lookup cache in b12977's llama-server
 
 26.12.23 · impact: med · effort: 1h
 - 🔐 Speech files pass `asr/models.py` `_whole()` on size alone; check sha256 like `hub.py` does
 
 26.12.23 · impact: high · effort: 1d
-- 🎯 wordfix replaces unconditionally: gate each replacement on the recogniser's word probability
-  and the words around it; owner's dictation 05:00
+- 🎯 wordfix replaces unconditionally: gate each replacement on the recogniser's word probability and
+  the words around it; owner's dictation 05:00
 
 26.12.23 · impact: high · effort: 4h
 - ⏱️ Speech latency log per utterance: load, first word, final, queue and memory, in the state's
   `logs/`; the phone's slow 04:5x dictation left no trace
 
 26.12.23 · impact: high · effort: 4h
-- 🐌 Stream lag past ~500 chars: wordfix reruns on the whole text every 0.1 s frame; coalesce queued
-  frames, fix only a live tail sized from measured cost
+- ✅ 🐌 Stream lag past ~500 chars: wordfix reruns on the whole text every 0.1 s frame; coalesce
+  queued frames, fix only a live tail sized from measured cost

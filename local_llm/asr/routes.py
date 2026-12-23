@@ -34,6 +34,7 @@ FINISH = "finish"  # the text frame that ends a stream
 FILE_FRAME = RATE  # samples a whole file is fed in, under any helper's frame limit
 JSON, TEXT = "json", "text"
 BOTH = "+"  # a transcription's model "gigaam+tinyasr": the recognisers merged
+_GONE: dict[str, Any] = {}  # the client left while frames were caught up
 
 
 class Freed(BaseModel):
@@ -177,20 +178,50 @@ def router(speech: Speech, guard: Any) -> APIRouter:
             await asyncio.shield(opened.done())
 
     async def run(ws: WebSocket, utterance: Together) -> None:
-        while True:
-            try:
+        # Frames that came while the last reply was worked out are read together, answered once:
+        # a reply that takes longer than a frame never builds a queue behind it.
+        inbox: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+        reader = asyncio.create_task(read(ws, inbox))
+        try:
+            await answer(ws, utterance, inbox)
+        finally:
+            reader.cancel()
+
+    async def read(ws: WebSocket, inbox: asyncio.Queue[dict[str, Any] | None]) -> None:
+        try:
+            while True:
                 message = await ws.receive()
-            except WebSocketDisconnect:
-                return
-            if message["type"] == "websocket.disconnect":
+                if message["type"] == "websocket.disconnect":
+                    break
+                inbox.put_nowait(dict(message))
+        except (WebSocketDisconnect, RuntimeError):
+            pass
+        inbox.put_nowait(None)
+
+    async def answer(
+        ws: WebSocket, utterance: Together, inbox: asyncio.Queue[dict[str, Any] | None]
+    ) -> None:
+        later: dict[str, Any] | None = None  # read while catching up, answered next
+        while True:
+            message, later = (later, None) if later is not None else (await inbox.get(), None)
+            if message is None or message is _GONE:
                 return
             try:
                 if message.get("bytes") is not None:
-                    text = await asyncio.to_thread(utterance.accept, frame(message["bytes"]))
-                    await ws.send_json(out(speech.fix(text), False))
+                    frames = [frame(message["bytes"])]
+                    while not inbox.empty():
+                        more = inbox.get_nowait()
+                        if more is None or more.get("bytes") is None:
+                            later = more if more is not None else _GONE
+                            break
+                        frames.append(frame(more["bytes"]))
+                    if len(frames) > 1:
+                        log.debug("speech stream caught up %d frames in one reply", len(frames))
+                    fixed = await asyncio.to_thread(partial, utterance, frames)
+                    await ws.send_json(out(fixed, False))
                 elif message.get("text") == FINISH:
-                    text = await asyncio.to_thread(utterance.finish)
-                    await ws.send_json(out(speech.fix(text), True, utterance.engines))
+                    fixed = await asyncio.to_thread(final, utterance)
+                    await ws.send_json(out(fixed, True, utterance.engines))
                     return await ws.close()
                 elif (engine := heard(message.get("text"))) is not None:
                     utterance.add(*engine)
@@ -207,6 +238,15 @@ def router(speech: Speech, guard: Any) -> APIRouter:
             except Exception as e:  # the recogniser broke mid-utterance: a helper died
                 log.exception("recognition failed")
                 return await fail(ws, f"recognition failed: {e}", status.WS_1011_INTERNAL_ERROR)
+
+    def partial(utterance: Together, frames: list[Samples]) -> Fixed:
+        text = ""
+        for samples in frames:
+            text = utterance.accept(samples)
+        return speech.fix(text)
+
+    def final(utterance: Together) -> Fixed:
+        return speech.fix(utterance.finish())
 
     async def fail(ws: WebSocket, error: str, code: int) -> None:
         log.warning("speech stream closed: %s", error)

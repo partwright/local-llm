@@ -100,6 +100,8 @@ class WordFix:
         self._lock = threading.Lock()
         self._seen: tuple[str, int, int, int] | None = None
         self._forms: list[_Form] = []
+        self._by_stem: dict[str, list[int]] = {}
+        self._by_ends: dict[tuple[str, str], list[int]] = {}
         self.size = 0  # entries in the list
         self._given = entries is not None
         if entries is not None:
@@ -115,15 +117,30 @@ class WordFix:
         self._reload()
         forms = self._forms
         words = list(_WORD.finditer(text))
+        # Each word's stems and their sounds once, not once per form.
+        stems = [self._stems(normal(w.group())) for w in words]
+        sounds = [[sound(h) for h in hs] for hs in stems]
         out: list[str] = []
         spans: list[Span] = []
         length = copied = i = 0
         while i < len(words):
+            near = [forms[k] for k in self._candidates(stems[i], sounds[i])]
             # A listed form anywhere beats one that only sounds like it.
-            hit = next(((f, False) for f in forms if self._match(f, words, i, text) is False), None)
+            hit = next(
+                (
+                    (f, False)
+                    for f in near
+                    if self._match(f, words, i, text, stems, sounds) is False
+                ),
+                None,
+            )
             if hit is None:
                 hit = next(
-                    ((f, m) for f in forms if (m := self._match(f, words, i, text)) is not None),
+                    (
+                        (f, m)
+                        for f in near
+                        if (m := self._match(f, words, i, text, stems, sounds)) is not None
+                    ),
                     None,
                 )
             if hit is None:
@@ -143,7 +160,26 @@ class WordFix:
         out.append(text[copied:])
         return Fixed("".join(out), tuple(spans))
 
-    def _match(self, form: _Form, words: list[re.Match[str]], at: int, text: str) -> bool | None:
+    def _candidates(self, stems: list[str], sounds: list[str]) -> list[int]:
+        """The forms whose first word this word can match, in list order: a shared stem, or a
+        sound with the same first and last letter, which every sound match needs."""
+        found: set[int] = set()
+        for h in stems:
+            found.update(self._by_stem.get(h, ()))
+        for s in sounds:
+            if s:
+                found.update(self._by_ends.get((s[0], s[-1]), ()))
+        return sorted(found)
+
+    def _match(
+        self,
+        form: _Form,
+        words: list[re.Match[str]],
+        at: int,
+        text: str,
+        stems: list[list[str]],
+        sounds: list[list[str]],
+    ) -> bool | None:
         """None: no match; False: listed; True: by sound."""
         if at + len(form.words) > len(words):
             return None
@@ -152,10 +188,9 @@ class WordFix:
             word = words[at + k]
             if k > 0 and text[words[at + k - 1].end() : word.start()] not in _JOINS:
                 return None
-            heard = self._stems(normal(word.group()))
-            if any(h in form.stems[k] for h in heard):
+            if any(h in form.stems[k] for h in stems[at + k]):
                 continue
-            if any(self._close(sound(h), s) for h in heard for s in form.sounds[k]):
+            if any(self._close(h, s) for h in sounds[at + k] for s in form.sounds[k]):
                 by_sound = True
                 continue
             return None
@@ -195,7 +230,14 @@ class WordFix:
         forms = [_Form(e, w, self._stems) for e in entries for w in e.heard]
         # Longest first, so "экшн клавиатура" wins over "экшн"; the sort is stable, as Kotlin's.
         forms.sort(key=lambda f: (-len(f.words), -sum(map(len, f.words))))
-        self._forms = forms
+        by_stem: dict[str, list[int]] = {}
+        by_ends: dict[tuple[str, str], list[int]] = {}
+        for k, f in enumerate(forms):
+            for h in f.stems[0]:
+                by_stem.setdefault(h, []).append(k)
+            for e in {(s[0], s[-1]) for s in f.sounds[0] if s}:
+                by_ends.setdefault(e, []).append(k)
+        self._forms, self._by_stem, self._by_ends = forms, by_stem, by_ends
         self.size = len(entries)
 
 

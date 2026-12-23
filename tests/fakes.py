@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import threading
 from pathlib import Path
 from typing import ClassVar
 
@@ -287,3 +288,19 @@ class Lingual(Counting):
         if not codes or set(codes) - set(self.known_languages()):
             raise ValueError(f"languages {list(codes)}: one or more of en, ru, uk")
         self.codes = codes
+
+
+class Gated:
+    """A postprocess whose first call waits for `opened`: frames sent meanwhile queue up."""
+
+    opened: ClassVar[threading.Event] = threading.Event()
+    calls: ClassVar[list[str]] = []
+
+    def __init__(self, state: Path | None = None) -> None:
+        self.state = state
+
+    def apply(self, text: str) -> Fixed:
+        if not Gated.calls:
+            Gated.opened.wait(5)
+        Gated.calls.append(text)
+        return Fixed(text)
