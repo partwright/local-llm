@@ -77,11 +77,10 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
 - sherpa-onnx's Python wheel for CPython 3.14 on musl aarch64, absent upstream, for GigaAM on the
   phone: built in Docker from pinned sources with a static onnxruntime 1.28.2
   (`wheels/sherpa-onnx-musl/`, `partlab rig local-llm sherpa-wheel`).
-- The phone's release, built by GitHub Actions on an arm64 runner from a `v<version>` tag:
-  llama-server (moved from coderote into `natives/llama/`) and tinyasr-pipe as static musl
-  executables, the musl site with our sherpa-onnx wheel (it and llama-server cached by their pins),
-  the source and `SHA256SUMS` (`release.sh`, `docs/releases.md`). `--server PATH` names the
-  llama-server to run.
+- The phone's release: llama-server (moved from coderote into `natives/llama/`) and tinyasr-pipe as
+  static musl executables, the musl site with our sherpa-onnx wheel (it and llama-server cached by
+  their pins), the source and `SHA256SUMS` (`release.sh`, `docs/releases.md`). `--server PATH` names
+  the llama-server to run.
 - v0.1.2 is the first release with the Mac's LocalLLM.app beside the phone's assets.
 - The Mac's llama.cpp tarball is pinned by sha256 in `dist.sh`; `tools/llama-mac-bump.sh <build>`
   moves the build and its hash together.
@@ -92,10 +91,10 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
 - v0.1.4 ships the flat stream replies to the phone.
 - v0.1.5 is the first tag to restore CI's caches: they now live on master, which builds when a
   cached input moves; every earlier tag rebuilt everything under its own ref.
-- The release also carries the Mac's LocalLLM.app (`LocalLLM-macos-arm64.tar.gz`, built on a
-  `macos-15` runner by `dist.sh --public`), and one `SHA256SUMS` over all five assets. `ship.sh`
-  deploys that release, checked by hash, with the owner's context rendered in by the new
-  `context.sh`; `ship.sh --local` builds here as before.
+- The release also carries the Mac's LocalLLM.app (`LocalLLM-macos-arm64.tar.gz`, by
+  `dist.sh --public`), and one `SHA256SUMS` over all five assets. `ship.sh` deploys that release,
+  checked by hash, with the owner's context rendered in by the new `context.sh`; `ship.sh --local`
+  builds here as before.
 - Reading for anketa: `POST /v1/ocr` (PP-OCRv5 mobile detector and East Slavic reader) and `POST
   /v1/ner` (rubert-base-pii-ner, windows of 510 tokens), ported step for step from anketa's Kotlin:
   D28's twelve invented screenshots read 0.27% CER, 80/80 numbers, the app's text on every one, on
@@ -103,6 +102,11 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
   loaded on demand, freed after 30 idle seconds (`docs/reading.md`).
 - onnxruntime 1.28.2's Python wheel for CPython 3.14 on musl aarch64, absent from PyPI, built from
   the sherpa wheel's pins (`wheels/onnxruntime-musl/`) into the phone's site.
-- Not yet: the relay needs a live kubectl login; a first release run and coderote's download of it;
-  the static wheel checked on the emulator (the build against Alpine's shared onnxruntime passed
-  there).
+- Releases are built on the owner's Mac and published by `publish.sh <version>`: checks, both builds
+  from `.cache/release/`'s warm caches, one `SHA256SUMS`, the tag pushed with master, `gh release`
+  with the CHANGELOG's `- v<version>` entry as notes; `--dry-run` stops before the tag. CI's cold
+  caches made each new pin a 30-minute wheel; the dry run of 0.1.5 took 5 min 37 s. `release.yml` no
+  longer publishes: it is the clean-room check on master, weekly and by hand.
+- Not yet: the relay needs a live kubectl login; a first `publish.sh` release and coderote's
+  download of it; the static wheel checked on the emulator (the build against Alpine's shared
+  onnxruntime passed there).

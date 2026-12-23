@@ -23,8 +23,10 @@ and its reasons. Public repository, checked out inside the lab.
 - [`tinyasr-pipe/`](tinyasr-pipe) is tinyasr's helper for the Mac and, built with `--phone`, for
   coderote; tinyasr is vendored with `tinyasr.patch`, which a pin move reapplies
   ([docs/speech.md](docs/speech.md)).
-- The phone's natives and site, and the Mac's LocalLLM.app, ship as release assets built by CI,
-  never by hand ([docs/releases.md](docs/releases.md)); the phone's asset names are coderote's
-  contract, so a rename is a change in both repositories.
+- The phone's natives and site, and the Mac's LocalLLM.app, ship as release assets that
+  `publish.sh <version>` builds on the owner's Mac and uploads with `gh`, since CI's caches start
+  cold on every new pin; `release.yml` is only the clean-room check that the pins still build from
+  scratch ([docs/releases.md](docs/releases.md)). The phone's asset names are coderote's contract,
+  so a rename is a change in both repositories.
 - No employer names, namespaces or credentials in any file: the relay takes its namespace from
   `RELAY_NS`.

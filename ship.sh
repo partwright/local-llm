@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # partlab deploy local-llm:work: replace LocalLLM.app on the host and reinstall its agents;
 # install.sh waits for the restarted proxy's health.
-#   ship.sh           the release v<pyproject version>, built by CI, checked against SHA256SUMS
+#   ship.sh           the release v<pyproject version> (publish.sh), checked against SHA256SUMS
 #   ship.sh --local   a build here with dist.sh (arm64 macOS)
 # Either way context.sh renders the owner's context into the app before it leaves. 77 when the
 # release is unreachable or a tool is missing.
