@@ -41,13 +41,14 @@ spans.
 - **`pipe`**: tinyasr-pipe's protocol, one process an utterance (`ready`, then u32 count + f32
   frames in, a line of whole text per frame out, count 0 ends), so a GPL model stays out of this
   process. argv: `command`, the model's files in pinned order, `languages`, `start`, `threads`, and
-  `words` unless `words = false`: then the end's line is followed by a JSON array of words. A
-  relative `command` lies under the app folder (`bin/tinyasr-pipe`, from `tinyasr-pipe/build.sh`).
+  `words` while the client gets either word field (below): then the end's line is followed by a JSON
+  array of words. A relative `command` lies under the app folder (`bin/tinyasr-pipe`, from
+  `tinyasr-pipe/build.sh`).
 - **The helper lives here**, coderote takes its phone build (`build.sh --phone <jniLibs>`): tinyasr
   at upstream `fcb04d3` is vendored with [`tinyasr.patch`](../tinyasr-pipe/tinyasr.patch), which
   gives each word the log-probability of its least sure token; upstream keeps it internal. To move
   the pin: copy upstream's `src` over `vendor/tinyasr/src`, apply the patch, rebuild. The phone
-  keeps `words = false` until coderote ships this build.
+  keeps tinyasr's word fields off until coderote ships this build: its helper takes five arguments.
 
 ## Engines, merged
 
@@ -61,9 +62,15 @@ engine's words have none. Every engine is aligned to the first recogniser by Lev
 agree on is written once, as the first spells it; each run where any engine differs becomes
 `<first's words|second's|text-only engine's>` in engine order, `∅` for no words. Nothing is decided
 here: the reader is a model with the conversation as context, alisa's agent. The text has no
-chances: `done` hands each recogniser's words with their log-probabilities to the client, which
-keeps them.
+chances: `done` hands each recogniser's words with their times and log-probabilities to the client,
+which keeps them.
 
+- **Word fields per recogniser**: `timestamps` (`start`, `end`) and `probabilities` (`logp`), both
+  on by default in `[asr.recognisers.<name>]`. Off, the field is absent from each word; both off,
+  the engine has no `words`. Only `pipe` saves work: with both off the helper is not asked for its
+  words line, and the merge keys on the text's words. sherpa-onnx computes times and log-probs in
+  every result whatever is asked, and its greedy or beam choice follows hotwords, not these fields,
+  so there they are only dropped. The merge reads the words before the fields go.
 - The chances stay out of the text: they are each model's own and not calibrated against each other
   (on the coal clip below, "higher chance wins" picked the reference's word in 14 of 29 disputes),
   and inline alternatives with scores hurt small models without fine-tuning (arXiv 2401.02921).
@@ -84,24 +91,26 @@ disagreed in 60 places.
   wake word Yandex's text already lacks would open every merge with a dispute); with `agree=<n>` a
   dispute that n engines settle alike (by the same key) is their words alone, a tie stays a dispute, and engines that heard nothing there never settle it;
   the text frame `finish` ends with `done: true`, the merged text and `engines`, each engine's
-  `{"text"}`, a recogniser's with `"words"`, each `{"text", "start", "end", "logp"}`; an error is
-  `{"error"}` then a close (1008 for the client's fault, 1011 for the server's). Tailnet callers
-  need the token in the handshake headers.
+  `{"text"}`, a recogniser's with `"words"`, each `{"text", "start", "end", "logp"}` as its word
+  fields allow; an error is `{"error"}` then a close (1008 for the client's fault, 1011 for the
+  server's). Tailnet callers need the token in the handshake headers.
 - `POST /v1/audio/transcriptions`: OpenAI's multipart (`file`, `model` = recogniser name or two
   joined by `+`, `response_format` json or text). WAV, 16-bit PCM or f32 at any rate and channel
   count: mixed to mono, resampled linearly to 16 kHz in plain Python (no resampler wheel known for
   Android's CPython; speech is band-limited far below either rate), fed in 1 s frames.
-- `GET /admin/recognisers`: each one's model, downloaded, loaded, kept, bytes, download progress;
-  `POST /admin/recognisers/<name>/download`; `DELETE /admin/recognisers/<name>` (409 in use); `PUT
-  /admin/recognisers/<name>/keep {"keep"}`: loaded now if its model is here, else by its first
-  utterance, and never released for idleness; saved in the state's `kept.json` beside the chat
-  models' choices, and loaded at start.
+- `GET /admin/recognisers`: each one's model, downloaded, loaded, kept, languages, `timestamps`,
+  `probabilities`, bytes, download progress; `POST /admin/recognisers/<name>/download`; `DELETE
+  /admin/recognisers/<name>` (409 in use); `PUT /admin/recognisers/<name>/keep {"keep"}`: loaded now
+  if its model is here, else by its first utterance, and never released for idleness; saved in the
+  state's `kept.json` beside the chat models' choices, and loaded at start.
 - `PUT /admin/recognisers/<name>/languages {"languages"}`: a `pipe` recogniser's codes from its next
   utterance, the first the start one; a single code fixes the language. Checked against the codes in
   the model file's name (`en-ru-uk.tzf.gz`), since tinyasr takes every language for an unknown one;
   saved in `kept.json`, and listed with `known_languages` by `GET /admin/recognisers`. The Mac runs
   `["ru"]`: given `["ru", "en"]` and starting in Russian, a re-decode still picked English for
   «Алиса, выключи свет в офисе» (alisa, 2026-12-22).
+- `PUT /admin/recognisers/<name>/words {"timestamps", "probabilities"}`: either or both, strict
+  booleans, from the next utterance; an absent one stays; saved in `kept.json` over the config's.
 - `/admin/replacements`: the wordfix list, `GET` entries, `POST` heard forms onto a spelling, `PUT
   /<canonical>` a line in place, `DELETE /<canonical>?heard=` forms or the line, `POST /reset` back
   to the seed.

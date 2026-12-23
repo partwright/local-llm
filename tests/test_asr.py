@@ -351,9 +351,14 @@ def test_the_pipe_speaks_tinyasr_pipes_protocol(tmp_path: Path) -> None:
     assert u.finish() == end
     assert u.words() == (Word("т", 0.0, 0.5, -0.1),)
     u.close()
-    old = pipe(tmp_path, words=False).start()  # a helper built before words takes five arguments
-    assert old.finish().endswith(" 2")
-    assert old.words() == ()
+    rec.want(timestamps=True, probabilities=False)  # times alone still need the words line
+    assert rec.words
+    # neither wanted: no words argument, which a helper built before words cannot take
+    rec.want(timestamps=False, probabilities=False)
+    old = rec.start()
+    text = old.finish()
+    assert text.endswith(" 2") and "words" not in text
+    assert old.words() == tuple(text_words(text))  # the text's, for the merge's keys
     old.close()
 
 
@@ -682,3 +687,65 @@ def test_the_languages_route_sets_a_lingual_recogniser_and_outlives_a_restart(
     with TestClient(app_with(tmp_path, settings)) as c:
         states = {s["name"]: s for s in c.get("/admin/recognisers").json()}
         assert states["l"]["languages"] == ["en", "ru"]
+
+
+def test_each_recogniser_hands_the_client_only_the_word_fields_it_is_set_to(
+    tmp_path: Path,
+) -> None:
+    says = {
+        "a": {"use": "tests.fakes:Saying", "says": "свет в спальне", "logp": -0.1},
+        "b": {
+            "use": "tests.fakes:Saying",
+            "says": "цвет в спальне",
+            "logp": -0.5,
+            "timestamps": False,
+        },
+        "c": {
+            "use": "tests.fakes:Saying",
+            "says": "свет в спальне",
+            "timestamps": False,
+            "probabilities": False,
+        },
+    }
+    asr = Settings(default="a", recognisers=says)
+
+    def finished(c: TestClient) -> dict[str, Any]:
+        with c.websocket_connect("/v1/audio/stream?recogniser=a&recogniser=b&recogniser=c") as ws:
+            ws.send_text("finish")
+            return ws.receive_json()
+
+    with TestClient(app_with(tmp_path, asr)) as c:
+        done = finished(c)
+        assert done["text"] == "<свет|цвет|свет> в спальне"  # the merge keeps every engine
+        engines = done["engines"]
+        assert engines["a"]["words"][0] == {"text": "свет", "start": 0, "end": 1, "logp": -0.1}
+        assert engines["b"]["words"][0] == {"text": "цвет", "logp": -0.5}  # absent, not null
+        assert engines["c"] == {"text": "свет в спальне"}  # neither: the text alone
+        states = {s["name"]: s for s in c.get("/admin/recognisers").json()}
+        assert (states["b"]["timestamps"], states["b"]["probabilities"]) == (False, True)
+
+        assert c.put("/admin/recognisers/x/words", json={"timestamps": True}).status_code == 404
+        assert c.put("/admin/recognisers/a/words", json={}).status_code == 422
+        assert c.put("/admin/recognisers/a/words", json={"timestamps": "no"}).status_code == 422
+        r = c.put("/admin/recognisers/a/words", json={"probabilities": False})
+        assert r.status_code == 200
+        assert (r.json()["timestamps"], r.json()["probabilities"]) == (True, False)
+        c.put("/admin/recognisers/c/words", json={"timestamps": True})
+        engines = finished(c)["engines"]
+        assert engines["a"]["words"][0] == {"text": "свет", "start": 0, "end": 1}
+        assert engines["c"]["words"][0] == {"text": "свет", "start": 0, "end": 1}
+    with TestClient(app_with(tmp_path, asr)) as c:  # the choices outlive a restart
+        states = {s["name"]: s for s in c.get("/admin/recognisers").json()}
+        assert (states["a"]["timestamps"], states["a"]["probabilities"]) == (True, False)
+        assert (states["c"]["timestamps"], states["c"]["probabilities"]) == (True, False)
+
+
+def test_a_recogniser_that_saves_work_hears_which_word_fields_are_wanted(tmp_path: Path) -> None:
+    table = {"use": "tests.fakes:Saying", "says": "да", "probabilities": False}
+    speech = Speech(Settings(recognisers={"s": table}), tmp_path)
+    rec = speech.held("s").recogniser
+    assert rec.wanted == [(True, False)]
+    speech.set_words("s", False, None)
+    assert rec.wanted[-1] == (False, False)
+    with pytest.raises(SpeechError, match="true or false"):
+        Speech(Settings(recognisers={"s": table | {"timestamps": "yes"}}), tmp_path)

@@ -1,13 +1,13 @@
 """Speech on the server: named recognisers built from `[asr.recognisers.<name>]`, each loaded by
 the first utterance and released after `idle_unload_seconds` without one unless it is kept
-(`PUT /admin/recognisers/<name>/keep`, kept.py), and the postprocess list
-every text passes through in order."""
+(`PUT /admin/recognisers/<name>/keep`, kept.py), which word fields each hands the client, and
+the postprocess list every text passes through in order."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, TypedDict
 
@@ -18,12 +18,16 @@ from ..hub import Hub
 from ..kept import Kept
 from ..kept import Kind as KeptKind
 from ..plugins import Kind, Plugins, build_list, build_named
+from .merge import Shown
 from .models import FOLDER as MODELS_FOLDER
 from .models import Downloads, ModelFiles, Pins
-from .protocols import Fixed, Lingual, Postprocess, Recogniser, Span, Utterance
+from .protocols import Detailed, Fixed, Lingual, Postprocess, Recogniser, Span, Utterance
 
 log = logging.getLogger(__name__)
 KEYS = {"models", "idle_unload_seconds", "default", "recognisers", "postprocess"}
+# A recogniser table's keys read here, not by its constructor: the word fields a client gets.
+TIMESTAMPS, PROBABILITIES = "timestamps", "probabilities"
+SHOWN = (TIMESTAMPS, PROBABILITIES)
 
 
 class SpeechError(ValueError):
@@ -73,6 +77,9 @@ class RecogniserState(TypedDict):
     # The start language first; None: the recogniser has no language choice.
     languages: list[str] | None
     known_languages: list[str] | None
+    # Each word's start and end, and its log-probability, in what `done` hands the client.
+    timestamps: bool
+    probabilities: bool
     utterances: int
     total_bytes: int
     bytes_on_disk: int
@@ -86,6 +93,7 @@ class _Held:
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     loaded: bool = False
     kept: bool = False
+    shown: Shown = field(default_factory=Shown)
     utterances: int = 0
     release: asyncio.Task[None] | None = None
 
@@ -122,6 +130,19 @@ def _under(state: Path, table: dict[str, Any]) -> dict[str, Any]:
     return {**table, "path": str(state / Path(path).expanduser())}
 
 
+def _shown(name: str, table: dict[str, Any]) -> Shown:
+    for key in SHOWN:
+        if not isinstance(table.get(key, True), bool):
+            raise SpeechError(f"[asr.recognisers.{name}] {key}: true or false")
+    return Shown(table.get(TIMESTAMPS, True), table.get(PROBABILITIES, True))
+
+
+def _tell(held: _Held) -> None:
+    """A recogniser that can skip work for unwanted fields hears which are wanted."""
+    if isinstance(held.recogniser, Detailed):
+        held.recogniser.want(held.shown.timestamps, held.shown.probabilities)
+
+
 class Speech:
     def __init__(
         self,
@@ -143,10 +164,16 @@ class Speech:
         self.downloads = Downloads(self._hub)
         context = {"state": state}
         tables = {n: self._with_model(n, t) for n, t in settings.recognisers.items()}
-        built = build_named(Kind.RECOGNISER, tables, "asr.recognisers", context)
-        self._held = {name: _Held(r, tables[name].get("model")) for name, r in built.items()}
+        shown = {n: _shown(n, t) for n, t in tables.items()}
+        options = {n: {k: v for k, v in t.items() if k not in SHOWN} for n, t in tables.items()}
+        built = build_named(Kind.RECOGNISER, options, "asr.recognisers", context)
+        self._held = {
+            name: _Held(r, tables[name].get("model"), shown=shown[name])
+            for name, r in built.items()
+        }
         for name, recogniser in (plugins.recognisers or {}).items():
-            self._held[name] = _Held(recogniser, None)  # from code: wins over config's
+            # from code: wins over config's, whose word fields still apply
+            self._held[name] = _Held(recogniser, None, shown=shown.get(name, Shown()))
         if plugins.postprocess is not None:
             self.postprocess = list(plugins.postprocess)
         else:
@@ -163,6 +190,26 @@ class Speech:
                     held.recogniser.set_languages(chosen)
                 except ValueError as e:
                     log.warning("recogniser %s keeps the config's languages: %s", name, e)
+            fields = {k: v for k, v in self._kept.words(name).items() if k in SHOWN}
+            held.shown = replace(held.shown, **fields)
+            _tell(held)
+
+    def set_words(
+        self, name: str, timestamps: bool | None, probabilities: bool | None
+    ) -> RecogniserState:
+        """Which word fields the client gets from the next utterance; None leaves one as it is;
+        the choice outlives a restart."""
+        held = self.held(name)
+        if timestamps is None and probabilities is None:
+            raise SpeechError(f"set {TIMESTAMPS} or {PROBABILITIES}")
+        held.shown = Shown(
+            held.shown.timestamps if timestamps is None else timestamps,
+            held.shown.probabilities if probabilities is None else probabilities,
+        )
+        _tell(held)
+        fields = {TIMESTAMPS: held.shown.timestamps, PROBABILITIES: held.shown.probabilities}
+        self._kept.set_words(name, fields)
+        return self.state(name)
 
     def set_languages(self, name: str, codes: tuple[str, ...]) -> RecogniserState:
         """From the next utterance on; the choice outlives a restart."""
@@ -282,6 +329,8 @@ class Speech:
             kept=held.kept,
             languages=list(rec.languages()) if isinstance(rec, Lingual) else None,
             known_languages=list(rec.known_languages()) if isinstance(rec, Lingual) else None,
+            timestamps=held.shown.timestamps,
+            probabilities=held.shown.probabilities,
             utterances=held.utterances,
             total_bytes=model.total if model else 0,
             bytes_on_disk=model.bytes_on_disk() if model else 0,

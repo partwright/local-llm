@@ -42,6 +42,13 @@ class Worded(Protocol):
     def words(self) -> tuple[Word, ...]: ...
 
 
+@runtime_checkable
+class Detailed(Protocol):
+    """A recogniser that saves work when no client gets its words' times or chances."""
+
+    def want(self, timestamps: bool, probabilities: bool) -> None: ...
+
+
 class Recogniser(Protocol):
     """A loaded model; `start` opens one utterance, `close` frees the model."""
 

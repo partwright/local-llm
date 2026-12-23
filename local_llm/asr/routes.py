@@ -20,7 +20,7 @@ from fastapi import (
     status,
 )
 from fastapi.responses import PlainTextResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from . import listed
 from .audio import AudioError, frame, to_speech
@@ -95,6 +95,15 @@ class Languages(BaseModel):
     languages: list[str] = Field(description="Codes, the start one first; one fixes the language")
 
 
+class WordFields(BaseModel):
+    timestamps: StrictBool | None = Field(
+        None, description="Each word's start and end; absent: as is"
+    )
+    probabilities: StrictBool | None = Field(
+        None, description="Each word's log-probability; absent: as is"
+    )
+
+
 class Opened:
     """The utterance a request reads, over every recogniser it names, and each recogniser's own,
     handed back at the end."""
@@ -116,7 +125,8 @@ class Opened:
             for name in names:
                 self.parts.append((name, await self._speech.open(name, words)))
             labels = [name or self._speech.settings.default for name, _ in self.parts]
-            self.utterance = Together(labels, [u for _, u in self.parts], skip, agree)
+            shown = [self._speech.held(name).shown for name, _ in self.parts]
+            self.utterance = Together(labels, [u for _, u in self.parts], skip, agree, shown)
         except BaseException:
             await self.done()
             raise
@@ -147,7 +157,8 @@ def router(speech: Speech, guard: Any) -> APIRouter:
         {error} and a close. Several `recogniser`s each take every frame; a text frame
         {"engine", "text"} adds an engine whose text the client has, such as Yandex's. Until the
         end the text is the first recogniser's; `done` brings the merged text and `engines`, each
-        engine's own text and a recogniser's words with their log-probabilities. Each `skip`
+        engine's own text and a recogniser's words with the times and log-probabilities it is set
+        to give. Each `skip`
         word is cut from the start of every engine's final text before the merge: a wake word.
         With `agree`, a dispute that many engines settle alike is their words alone."""
         await ws.accept()
@@ -284,6 +295,18 @@ def router(speech: Speech, guard: Any) -> APIRouter:
     async def languages(name: str, body: Languages) -> RecogniserState:
         try:
             return speech.set_languages(name, tuple(body.languages))
+        except UnknownRecogniser as e:
+            raise HTTPException(404, str(e)) from e
+        except SpeechError as e:
+            raise HTTPException(422, str(e)) from e
+
+    @admin.put(
+        "/recognisers/{name}/words",
+        summary="Which word fields a recogniser hands the client from its next utterance; saved",
+    )
+    async def word_fields(name: str, body: WordFields) -> RecogniserState:
+        try:
+            return speech.set_words(name, body.timestamps, body.probabilities)
         except UnknownRecogniser as e:
             raise HTTPException(404, str(e)) from e
         except SpeechError as e:

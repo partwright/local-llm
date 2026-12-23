@@ -236,6 +236,10 @@ class Saying:
 
     def __init__(self, says: str = "", logp: float = 0.0) -> None:
         self.says, self.logp = says, logp
+        self.wanted: list[tuple[bool, bool]] = []
+
+    def want(self, timestamps: bool, probabilities: bool) -> None:
+        self.wanted.append((timestamps, probabilities))
 
     def start(self, words: tuple[str, ...] = ()) -> "Said":
         return Said([Word(w, i, i + 1, self.logp) for i, w in enumerate(self.says.split())])

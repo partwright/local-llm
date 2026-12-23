@@ -129,7 +129,13 @@ postprocess = [
 
 # Recognisers by name, [asr.recognisers.<name>]; the platform overlay adds them. `model` names a
 # speech model in the file above; POST /admin/recognisers/<name>/download fetches it, and PUT
-# /admin/recognisers/<name>/keep holds it loaded past idle_unload_seconds.
+# /admin/recognisers/<name>/keep holds it loaded past idle_unload_seconds. Every recogniser takes
+#   timestamps (true): each word in a stream's `done` has its `start` and `end`, seconds from the
+#     utterance's start; false: the client gets neither.
+#   probabilities (true): each such word has `logp`, its least sure token's log-probability;
+#     false: no `logp`. With both false a recogniser's engine has its text and no `words`.
+#   PUT /admin/recognisers/<name>/words {"timestamps", "probabilities"} overrides either, saved
+#   across restarts; the merge works with either off.
 #   use = "sherpa-onnx": GigaAM through sherpa-onnx (the asr extra). Silero cuts speech at 0.3 s
 #     pauses into parts of at most 20 s; each is recognised while the next is spoken.
 #     threads: onnxruntime's threads; words: favoured in every utterance, beside a stream's own
@@ -138,6 +144,6 @@ postprocess = [
 #   use = "pipe": a helper process on tinyasr-pipe's protocol, so a GPL model stays out of this
 #     one. command: the helper; languages: tinyasr's codes, each sentence decoded in every one
 #     (PUT /admin/recognisers/<name>/languages overrides them, saved across restarts);
-#     start: the language assumed until the first pick; threads: at most this many; words: ask
-#     for each word's time and doubt (false for a helper built before they existed).
+#     start: the language assumed until the first pick; threads: at most this many. With
+#     timestamps and probabilities both false the helper is not asked for its words line.
 #   use = "pkg.mod:Attr": your own class with start(words) -> Utterance and close().

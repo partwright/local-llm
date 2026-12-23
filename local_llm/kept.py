@@ -1,5 +1,5 @@
 """Choices made through the admin API over the config's defaults: which chat models and recognisers
-stay loaded, and each recogniser's languages; kept in the state directory, so a restart or a deploy
+stay loaded, each recogniser's languages and the word fields it hands clients; kept in the state directory, so a restart or a deploy
 keeps them."""
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ class Kind(StrEnum):
 
 
 LANGUAGES = "languages"  # recogniser name -> its codes, the start one first
+WORDS = "words"  # recogniser name -> {"timestamps": bool, "probabilities": bool}
 
 
 class Kept:
@@ -26,6 +27,7 @@ class Kept:
         self._path = state / FILE
         self._choices: dict[str, dict[str, bool]] = {k.value: {} for k in Kind}
         self._languages: dict[str, list[str]] = {}
+        self._words: dict[str, dict[str, bool]] = {}
         try:
             raw = json.loads(self._path.read_text())
         except FileNotFoundError:
@@ -44,6 +46,11 @@ class Kept:
             n: v
             for n, v in raw.get(LANGUAGES, {}).items()
             if isinstance(v, list) and v and all(isinstance(c, str) for c in v)
+        }
+        self._words = {
+            n: {k: b for k, b in v.items() if isinstance(b, bool)}
+            for n, v in raw.get(WORDS, {}).items()
+            if isinstance(v, dict)
         }
 
     def get(self, kind: Kind, name: str, default: bool) -> bool:
@@ -67,6 +74,16 @@ class Kept:
         self._save()
         log.info("recogniser %s languages %s", name, ",".join(codes))
 
+    def words(self, name: str) -> dict[str, bool]:
+        """A recogniser's word fields as last set, each on or off; {} for the config's."""
+        return dict(self._words.get(name, {}))
+
+    def set_words(self, name: str, fields: dict[str, bool]) -> None:
+        self._words[name] = dict(fields)
+        self._save()
+        log.info("recogniser %s word fields %s", name, fields)
+
     def _save(self) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        self._path.write_text(json.dumps({**self._choices, LANGUAGES: self._languages}, indent=2))
+        saved = {**self._choices, LANGUAGES: self._languages, WORDS: self._words}
+        self._path.write_text(json.dumps(saved, indent=2))

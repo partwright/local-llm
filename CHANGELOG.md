@@ -64,8 +64,12 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
   recogniser's words with their log-probabilities. A spelled number agrees with its digits. GigaAM
   and tinyasr give their words with the doubt of their least sure letter token.
 - `PUT /admin/recognisers/<name>/languages` sets a `pipe` recogniser's tinyasr codes from its next
-  utterance, checked against the model file's name and saved in `kept.json`; the Mac's tinyasr
-  runs Russian only, since `["ru", "en"]` turned «Алиса, выключи свет» English.
+  utterance, checked against the model file's name and saved in `kept.json`; the Mac's tinyasr runs
+  Russian only, since `["ru", "en"]` turned «Алиса, выключи свет» English.
+- `timestamps` and `probabilities` per recogniser, in its table and over `PUT
+  /admin/recognisers/<name>/words`, saved in `kept.json`: off, the field leaves each word in `done`;
+  both off, the words go. They replace `pipe`'s `words = false`: with both off tinyasr-pipe is not
+  asked for its words line, and the merge keys on the text, which before got no words at all.
 - `tinyasr-pipe` moved here from coderote with tinyasr vendored and patched for word doubt; built
   for the Mac into the bundle and, with `--phone`, for coderote's jniLibs. The Mac runs tinyasr.
 - sherpa-onnx's Python wheel for CPython 3.14 on musl aarch64, absent upstream, for GigaAM on the

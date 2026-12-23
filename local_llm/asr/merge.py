@@ -1,12 +1,11 @@
 """Several engines on one utterance: recognisers that take every frame at once, and engines whose
 text the client sends (Yandex's, from alisa). The end's text is the first engine's words where all
 agree, and every engine's variant where any differs, for a model to settle with the context it
-has: `включи <свет|цвет|свет> в спальне`; each recogniser's words keep their doubt beside it
-(docs/speech.md)."""
+has: `включи <свет|цвет|свет> в спальне`; each recogniser's words keep their times and doubt
+beside it, each switchable per recogniser (docs/speech.md)."""
 
 from __future__ import annotations
 
-import dataclasses
 import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -161,6 +160,28 @@ def lead(words: list[Word], skip: frozenset[str]) -> list[Word]:
     return words[n:]
 
 
+@dataclass(frozen=True)
+class Shown:
+    """Which of a recogniser's word fields the client gets; with neither, no words at all, since
+    they would only repeat its text."""
+
+    timestamps: bool = True
+    probabilities: bool = True
+
+    def words(self, words: list[Word]) -> list[dict[str, Any]] | None:
+        if not (self.timestamps or self.probabilities):
+            return None
+        out = []
+        for w in words:
+            word: dict[str, Any] = {"text": w.text}
+            if self.timestamps:
+                word |= {"start": w.start, "end": w.end}
+            if self.probabilities:
+                word["logp"] = w.logp
+            out.append(word)
+        return out
+
+
 class Together:
     """One utterance on several recognisers, each taking every frame at once; engines that give
     text only are added with `add` before the end. Until the end the text is the first's. Words
@@ -173,10 +194,12 @@ class Together:
         utterances: list[Utterance],
         skip: tuple[str, ...] = (),
         agree: int = 0,
+        shown: list[Shown] | None = None,
     ) -> None:
         self._names, self._utterances = names, utterances
         self._skip = frozenset(key(word) for word in skip)
         self._agree = agree
+        self._shown = shown or [Shown() for _ in utterances]
         if len(utterances) > 1:
             self._worded()
         self._texts: dict[str, str] = {}
@@ -203,10 +226,11 @@ class Together:
     def finish(self) -> str:
         finals = list(self._pool.map(lambda u: u.finish(), self._utterances))
         heard = [list(u.words()) if isinstance(u, Worded) else None for u in self._utterances]
-        for name, final, words in zip(self._names, finals, heard, strict=True):
+        for name, final, words, shown in zip(self._names, finals, heard, self._shown, strict=True):
             self.engines[name] = {"text": final}
-            if words is not None:
-                self.engines[name]["words"] = [dataclasses.asdict(w) for w in words]
+            listed = shown.words(words) if words is not None else None
+            if listed is not None:
+                self.engines[name]["words"] = listed
         self.engines |= {name: {"text": text} for name, text in self._texts.items()}
         if len(self.engines) == 1 and finals:
             # One recogniser: its own text, nothing to merge.

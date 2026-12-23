@@ -13,6 +13,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .merge import text_words
 from .models import ModelFiles
 from .protocols import Samples, Word
 
@@ -32,9 +33,10 @@ class PipeError(RuntimeError):
 
 class Pipe:
     """argv: `command`, the model's files in their pinned order, `languages` comma-joined,
-    `start`, `threads`, and with `words` the argument asking for them (tinyasr-pipe's ASR VAD LANGS
-    START THREADS [words]); a helper built before it takes five. A relative
-    `command` with a slash lies under the app folder; a bare name is looked up on PATH."""
+    `start`, `threads`, and the argument asking for words while a client wants their times or
+    chances (tinyasr-pipe's ASR VAD LANGS START THREADS [words]); a helper built before it takes
+    five. A relative `command` with a slash lies under the app folder; a bare name is looked up
+    on PATH."""
 
     def __init__(
         self,
@@ -43,14 +45,17 @@ class Pipe:
         languages: list[str] | tuple[str, ...] = (),
         start: str = "",
         threads: int = 2,
-        words: bool = True,
     ) -> None:
         self.model = model
         self.command = command
         self._languages = tuple(languages)
         self.start_language = start
         self.threads = threads
-        self.words = words
+        self.words = True
+
+    def want(self, timestamps: bool, probabilities: bool) -> None:
+        """Neither wanted: the helper is not asked for its words line, nor this one to parse it."""
+        self.words = timestamps or probabilities
 
     def argv(self) -> list[str]:
         if not self.command:
@@ -136,7 +141,8 @@ class Piped:
         return self._last
 
     def words(self) -> tuple[Word, ...]:
-        return self._words
+        """Without the helper's line, the text's words, untimed: enough for the merge's keys."""
+        return self._words if self._want_words else tuple(text_words(self._last))
 
     def close(self) -> None:
         # the helper exits at the end of its input; a closed pipe is that end
