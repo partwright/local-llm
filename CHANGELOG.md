@@ -77,8 +77,9 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
   (`wheels/sherpa-onnx-musl/`, `partlab rig local-llm sherpa-wheel`).
 - The phone's release, built by GitHub Actions on an arm64 runner from a `v<version>` tag:
   llama-server (moved from coderote into `natives/llama/`) and tinyasr-pipe as static musl
-  executables, the musl site with our sherpa-onnx wheel (cached by its pins), the source and
-  `SHA256SUMS` (`release.sh`, `docs/releases.md`). `--server PATH` names the llama-server to run.
+  executables, the musl site with our sherpa-onnx wheel (it and llama-server cached by their pins),
+  the source and `SHA256SUMS` (`release.sh`, `docs/releases.md`). `--server PATH` names the
+  llama-server to run.
 - Not yet: the relay needs a live kubectl login; a first release run and coderote's download of it;
   the static wheel checked on the emulator (the build against Alpine's shared onnxruntime passed
   there).

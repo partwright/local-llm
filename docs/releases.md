@@ -32,7 +32,9 @@ as an artifact.
 - **llama-server**: [`natives/llama/`](../natives/llama), moved from coderote: llama.cpp by commit
   and archive hash in `pins.env`, built by `build.sh` on an aarch64 musl host with g++, cmake and
   ninja, else by `llama.sh` in the sherpa wheel's Alpine image and toolchain (one Alpine for every
-  native). Measured 2026-12-23: 3 min 14 s on the S26 in coderote's sysroot, 18.8 MB.
+  native). Measured 2026-12-23: 3 min 14 s on the S26 in coderote's sysroot, 18.8 MB. CI caches it
+  (`LLAMA_CACHE`) under the hash of `natives/llama/` and the Alpine pins, so a tag that moves
+  neither skips the build.
 - **tinyasr-pipe**: rustup's `rust-lld` and the musl target, no C toolchain; CI installs the phone's
   Rust version (`RUST_VERSION`). 29 s on the S26.
 - **sherpa-onnx**: `wheel.sh` in Docker, about an hour, so CI caches the wheel under the hash of its

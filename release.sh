@@ -2,6 +2,7 @@
 # The phone's release assets into OUT (docs/releases.md): llama-server and tinyasr-pipe static, the
 # musl site, the source, SHA256SUMS. CI runs it on a tag; it runs wherever the toolchains are.
 #   SHERPA_WHEELS=DIR  a directory with the musl sherpa-onnx wheel, or empty for wheel.sh to fill
+#   LLAMA_CACHE=DIR    a directory with llama-server built from natives/llama, or empty to fill
 # 77 when a toolchain is missing: uv, cargo with the musl target, an aarch64 musl g++ or Docker.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -11,6 +12,7 @@ OUT=$(cd "$1" && pwd -P)
 SRC=(local_llm config.toml platforms)
 here=$(pwd -P)
 WHEELS=${SHERPA_WHEELS:-$here/.cache/release/sherpa}
+LLAMA=${LLAMA_CACHE:-$here/.cache/release/llama}
 
 command -v uv >/dev/null || { echo "release: uv not installed"; exit 77; }
 # The source asset is HEAD, so an uncommitted change would ship under a commit that lacks it.
@@ -18,7 +20,9 @@ git diff --quiet HEAD -- "${SRC[@]}" ||
     { echo "release: uncommitted changes in ${SRC[*]}"; exit 1; }
 rm -f "$OUT"/*-aarch64-musl "$OUT"/*.tar.gz "$OUT"/SHA256SUMS
 
-natives/llama/llama.sh "$OUT/llama-server-aarch64-musl"
+# CI keys the cache by what the build reads; locally, delete it after changing natives/llama.
+[ -x "$LLAMA/llama-server" ] || natives/llama/llama.sh "$LLAMA/llama-server"
+cp "$LLAMA/llama-server" "$OUT/llama-server-aarch64-musl"
 tinyasr-pipe/build.sh --phone "$OUT/tinyasr-pipe-aarch64-musl" --force
 rm -f "$OUT"/tinyasr-pipe-aarch64-musl.*  # build.sh's rebuild stamp
 
