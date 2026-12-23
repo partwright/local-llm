@@ -101,12 +101,15 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
   the Mac and on musl. Models pinned and downloaded like the speech models (`/admin/readers`),
   loaded on demand, freed after 30 idle seconds (`docs/reading.md`).
 - onnxruntime 1.28.2's Python wheel for CPython 3.14 on musl aarch64, absent from PyPI, built from
-  the sherpa wheel's pins (`wheels/onnxruntime-musl/`) into the phone's site.
+  the sherpa wheel's pins (`wheels/onnxruntime-musl/`), shipped with the rest of the `reading` extra
+  (numpy moved into it) as `site-reading-cp314-musllinux-aarch64.tar.gz`, 45.5 MB, so the base site
+  coderote ships stays 19.8 MB; without it the reading routes answer 503.
 - Releases are built on the owner's Mac and published by `publish.sh <version>`: checks, both builds
   from `.cache/release/`'s warm caches, one `SHA256SUMS`, the tag pushed with master, `gh release`
   with the CHANGELOG's `- v<version>` entry as notes; `--dry-run` stops before the tag. CI's cold
   caches made each new pin a 30-minute wheel; the dry run of 0.1.5 took 5 min 37 s. `release.yml` no
-  longer publishes: it is the clean-room check on master, weekly and by hand.
+  longer publishes: it is the clean-room check on master, weekly and by hand. Each local cache
+  carries a hash of its inputs and rebuilds when it does not match.
 - Not yet: the relay needs a live kubectl login; a first `publish.sh` release and coderote's
   download of it; the static wheel checked on the emulator (the build against Alpine's shared
   onnxruntime passed there).

@@ -27,8 +27,17 @@ macOS only), and Alpine 3.24's `py3-onnxruntime` is 1.24.4. So
 the sherpa wheel's Alpine image from the sherpa wheel's pins ([sherpa-musl.md](sherpa-musl.md)): one
 onnxruntime source for the phone, 1.28.2. auditwheel tags it `musllinux_1_2_aarch64`; the build then
 runs a session on a test model of onnxruntime's own source. The Mac takes PyPI's 1.28.0, the
-newest 1.28 there: a patch apart. The `reading` extra holds onnxruntime and Pillow; numpy is a base
-dependency. Built 2026-12-23 on an M1 Pro (Docker, 10 jobs, cold ccache): 11 min 11 s, 22.8 MB.
+newest 1.28 there: a patch apart. The `reading` extra holds onnxruntime, numpy and Pillow; the
+reading modules import numpy only at a load, so a site without the extra serves everything else.
+Built 2026-12-23 on an M1 Pro (Docker, 10 jobs, cold ccache): 11 min 11 s, 22.8 MB.
+
+## On the phone
+
+The release ships the extra as its own asset, `site-reading-cp314-musllinux-aarch64.tar.gz`
+([releases.md](releases.md)), which unpacks to `site-reading/`: onnxruntime, numpy, Pillow and their
+dependencies, nothing the base site holds. A consumer checks it against `SHA256SUMS`, unpacks it
+beside the base and appends it: `PYTHONPATH=<src>:<site>:<site-reading>`. Without it the server runs
+and the reading routes answer 503; coderote leaves it out.
 
 ## Routes
 
@@ -41,7 +50,8 @@ dependency. Built 2026-12-23 on an M1 Pro (Docker, 10 jobs, cold ccache): 11 min
   (UTF-16 differs past the BMP). `skip`, `[start, end)` ranges, are read as context and never
   labelled: anketa's earlier maskers' finds, put back as words.
 - `GET /admin/readers`, `POST /admin/readers/<ocr|ner>/download`, `DELETE /admin/readers/<name>`
-  (409 while it reads). Not downloaded: 409; not a picture: 400; onnxruntime missing: 503.
+  (409 while it reads). Not downloaded: 409; not a picture: 400; the reading extra not installed:
+  503, naming the module.
 - Models are pinned in [`platforms/reading/models.toml`](../platforms/reading/models.toml) to the
   commits of the files anketa pins, sizes and sha256, fetched like the speech models into the
   state's `reading/<model>/`. The reader's alphabet is its `inference.yml`'s `character_dict`, read
