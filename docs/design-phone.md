@@ -41,7 +41,9 @@ app.
 
 ## llama-server
 
-coderote's static musl build (anketa's pin, KleidiAI, `+i8mm`, the SME patch), `GGML_OPENMP=OFF`:
+A static musl build (anketa's pin, KleidiAI, `+i8mm`, the SME patch), `GGML_OPENMP=OFF`, in
+[`natives/llama/`](../natives/llama) since 2026-12-23 and shipped as a release asset
+([releases.md](releases.md)); coderote passes it with `--server`:
 
 - **OpenMP stays off** (owner, 2026-12-22). Static OpenMP links (`-DOpenMP_gomp_LIBRARY=
   /usr/lib/libgomp.a`, since FindOpenMP picks the `.so`; +260 KB, no `.so` to ship), but on the

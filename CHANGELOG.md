@@ -1,6 +1,6 @@
 # local-llm
 
-## Current state — 2026-12-21
+## Current state — 2026-12-23
 
 Qwen4-35B-A3B under llama-server on the second MacBook, behind a slot proxy, serving agent clients
 on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
@@ -71,9 +71,14 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
   both off, the words go. They replace `pipe`'s `words = false`: with both off tinyasr-pipe is not
   asked for its words line, and the merge keys on the text, which before got no words at all.
 - `tinyasr-pipe` moved here from coderote with tinyasr vendored and patched for word doubt; built
-  for the Mac into the bundle and, with `--phone`, for coderote's jniLibs. The Mac runs tinyasr.
+  for the Mac into the bundle and, with `--phone`, for the phone's release. The Mac runs tinyasr.
 - sherpa-onnx's Python wheel for CPython 3.14 on musl aarch64, absent upstream, for GigaAM on the
   phone: built in Docker from pinned sources with a static onnxruntime 1.28.2
   (`wheels/sherpa-onnx-musl/`, `partlab rig local-llm sherpa-wheel`).
-- Not yet: the relay needs a live kubectl login; the static wheel checked on the emulator (the build
-  against Alpine's shared onnxruntime passed there).
+- The phone's release, built by GitHub Actions on an arm64 runner from a `v<version>` tag:
+  llama-server (moved from coderote into `natives/llama/`) and tinyasr-pipe as static musl
+  executables, the musl site with our sherpa-onnx wheel (cached by its pins), the source and
+  `SHA256SUMS` (`release.sh`, `docs/releases.md`). `--server PATH` names the llama-server to run.
+- Not yet: the relay needs a live kubectl login; a first release run and coderote's download of it;
+  the static wheel checked on the emulator (the build against Alpine's shared onnxruntime passed
+  there).

@@ -1,7 +1,7 @@
 # local-llm
 
 Local model serving on the owner's second MacBook; [docs/README.md](docs/README.md) has the setup
-and its reasons. Private repository, checked out inside the lab.
+and its reasons. Public repository, checked out inside the lab.
 
 - Weights, slot files and logs live in `~/.config/partlab/local-llm/` on the serving Mac, never in
   the app; never delete `models/` while `llama-server` runs: it maps the files, and a deleted one
@@ -19,5 +19,8 @@ and its reasons. Private repository, checked out inside the lab.
 - [`tinyasr-pipe/`](tinyasr-pipe) is tinyasr's helper for the Mac and, built with `--phone`, for
   coderote; tinyasr is vendored with `tinyasr.patch`, which a pin move reapplies
   ([docs/speech.md](docs/speech.md)).
+- The phone's natives and site ship as release assets built by CI, never by hand
+  ([docs/releases.md](docs/releases.md)); the asset names are coderote's contract, so a rename is a
+  change in both repositories.
 - No employer names, namespaces or credentials in any file: the relay takes its namespace from
   `RELAY_NS`.

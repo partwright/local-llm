@@ -44,11 +44,13 @@ spans.
   `words` while the client gets either word field (below): then the end's line is followed by a JSON
   array of words. A relative `command` lies under the app folder (`bin/tinyasr-pipe`, from
   `tinyasr-pipe/build.sh`).
-- **The helper lives here**, coderote takes its phone build (`build.sh --phone <jniLibs>`): tinyasr
-  at upstream `fcb04d3` is vendored with [`tinyasr.patch`](../tinyasr-pipe/tinyasr.patch), which
-  gives each word the log-probability of its least sure token; upstream keeps it internal. To move
-  the pin: copy upstream's `src` over `vendor/tinyasr/src`, apply the patch, rebuild. The phone
-  keeps tinyasr's word fields off until coderote ships this build: its helper takes five arguments.
+- **The helper lives here**, coderote takes its phone build from the release
+  ([releases.md](releases.md)): tinyasr at upstream `fcb04d3` is vendored with
+  [`tinyasr.patch`](../tinyasr-pipe/tinyasr.patch), which gives each word the log-probability of its
+  least sure token; upstream keeps it internal. To move the pin: copy upstream's `src` over
+  `vendor/tinyasr/src`, apply the patch, rebuild. The phone turns tinyasr's word fields on: the
+  release's helper takes the sixth argument; coderote's older one takes five and fails every
+  utterance.
 
 ## Engines, merged
 

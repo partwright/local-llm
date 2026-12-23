@@ -7,9 +7,9 @@ every release through 2.0.4: manylinux and `android_24` only), and its CI skips 
 (`CIBW_SKIP: ... *-musllinux*`). Upstream's answer to musl
 ([#1980](https://github.com/k2-fsa/sherpa-onnx/issues/1980), open since 2025-03): it can follow once
 onnxruntime ships a musl library, which onnxruntime does not. So
-[`wheels/sherpa-onnx-musl/`](../wheels/sherpa-onnx-musl/) builds one, reproducibly, in Docker on the
-Mac: `./wheel.sh` there, or `partlab rig sherpa-wheel`, about an hour, into
-`dist/local-llm/sherpa-onnx-musl/`. Into coderote's sysroot by hand for now.
+[`wheels/sherpa-onnx-musl/`](../wheels/sherpa-onnx-musl/) builds one, reproducibly, in Docker:
+`./wheel.sh`, or `partlab rig sherpa-wheel`, about an hour, into `dist/local-llm/sherpa-onnx-musl/`.
+CI builds it into each release's site ([releases.md](releases.md)), which coderote downloads.
 
 ## What the build does
 
@@ -43,9 +43,8 @@ sources by full commit (a tag that moved fails the build), the Python build tool
 from `SOURCE_DATE_EPOCH`, the sherpa-onnx commit's time; `-ffile-prefix-map` keeps build paths out
 of the binary. Two builds matching byte for byte: not yet checked.
 
-It began as a public repository of its own, built twice on GitHub's arm64 runners and attested. Both
-are free only for public repositories, so inside private local-llm the build runs on the Mac and
-nothing is published.
+It began as a public repository of its own, built twice on GitHub's arm64 runners and attested.
+local-llm is public now, so the same runners build it for each release, cached by its pins.
 
 ## Alternatives weighed
 

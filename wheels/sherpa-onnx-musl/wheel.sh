@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# The wheel into dist/local-llm/sherpa-onnx-musl/: build.sh inside pins.env's Alpine image on
-# linux/arm64, native on Apple Silicon; 77 without Docker. About an hour, most of it onnxruntime.
+# The wheel into $OUT, by default the lab's dist/local-llm/sherpa-onnx-musl/: build.sh inside
+# pins.env's Alpine image on linux/arm64, native on Apple Silicon and arm64 runners; 77 without
+# Docker. About an hour, most of it onnxruntime.
 set -euo pipefail
 cd "$(dirname "$0")"
-# local-llm is its own repository inside the lab: the lab is the repository above it.
-lab=$(git -C "$(git rev-parse --show-toplevel)/.." rev-parse --show-toplevel)
-OUT="$lab/dist/local-llm/sherpa-onnx-musl"
+if [ -z "${OUT:-}" ]; then
+    # local-llm is its own repository inside the lab: the lab is the repository above it.
+    lab=$(git -C "$(git rev-parse --show-toplevel)/.." rev-parse --show-toplevel)
+    OUT="$lab/dist/local-llm/sherpa-onnx-musl"
+fi
 mkdir -p "$OUT"
 command -v docker >/dev/null && docker info >/dev/null 2>&1 || { echo "wheel: Docker not running"; exit 77; }
 # shellcheck source=pins.env
