@@ -36,3 +36,9 @@ by `SHA256SUMS` ([releases](docs/releases.md)). The Mac app builds with `dist.sh
 - [Design: slots, prefixes, seams](docs/design.md)
 - [Speech recognition and the merge](docs/speech.md)
 - [Changelog](CHANGELOG.md)
+
+## License
+
+MIT ([LICENSE](LICENSE)), except [`tinyasr-pipe/`](tinyasr-pipe), which vendors GPL-3.0 tinyasr and
+is GPL-3.0-or-later ([its LICENSE](tinyasr-pipe/LICENSE)); every tinyasr-pipe in a release is built
+from that source at the release's tag.

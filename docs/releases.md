@@ -12,7 +12,7 @@ A tag `v<version>`, equal to `pyproject.toml`'s version, publishes a release wit
 | Asset                                 | What                                                                    |
 |---------------------------------------|-------------------------------------------------------------------------|
 | `llama-server-aarch64-musl`           | static-pie executable, no `PT_INTERP`: KleidiAI, `+i8mm`, the SME patch |
-| `tinyasr-pipe-aarch64-musl`           | static executable, `tinyasr-pipe/build.sh --phone`                      |
+| `tinyasr-pipe-aarch64-musl`           | static executable, `tinyasr-pipe/build.sh --phone`; GPL-3.0-or-later    |
 | `site-cp314-musllinux-aarch64.tar.gz` | `site/`: `uv.lock`'s wheels with the `asr` extra, our musl sherpa-onnx  |
 | `local-llm-src.tar.gz`                | `git archive` of `local_llm/`, `config.toml`, `platforms/`              |
 | `SHA256SUMS`                          | over the four above                                                     |
