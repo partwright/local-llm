@@ -64,3 +64,7 @@
 26.12.23 · impact: high · effort: 1d
 - 🎯 wordfix replaces unconditionally: gate each replacement on the recogniser's word probability
   and the words around it; owner's dictation 05:00
+
+26.12.23 · impact: high · effort: 4h
+- ⏱️ Speech latency log per utterance: load, first word, final, queue and memory, in the state's
+  `logs/`; the phone's slow 04:5x dictation left no trace
