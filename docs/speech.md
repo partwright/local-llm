@@ -82,7 +82,7 @@ disagreed in 60 places.
   postprocess, the first recogniser's text; a text frame `{"engine", "text"}` adds a text-only
   engine; each `skip=<w>` is cut from the start of every engine's final text before the merge (a
   wake word Yandex's text already lacks would open every merge with a dispute); with `agree=<n>` a
-  dispute that n engines settle alike (by the same key) is their words alone, a tie stays a dispute;
+  dispute that n engines settle alike (by the same key) is their words alone, a tie stays a dispute, and engines that heard nothing there never settle it;
   the text frame `finish` ends with `done: true`, the merged text and `engines`, each engine's
   `{"text"}`, a recogniser's with `"words"`, each `{"text", "start", "end", "logp"}`; an error is
   `{"error"}` then a close (1008 for the client's fault, 1011 for the server's). Tailnet callers

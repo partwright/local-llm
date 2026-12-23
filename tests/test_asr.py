@@ -498,9 +498,15 @@ def test_a_dispute_that_enough_engines_settle_alike_is_their_words() -> None:
     assert notation([gigaam, tinyasr, yandex]) == "<выключи|выпивший|Выключи> свет в офисе"
     assert notation([gigaam, tinyasr, yandex], agree=2) == "выключи свет в офисе"
     assert notation([gigaam, tinyasr, yandex], agree=3) == "<выключи|выпивший|Выключи> свет в офисе"
-    # Two engines that heard nothing there settle it as nothing.
+    # Nothing heard settles nothing: what one engine heard stays for the model to weigh.
     late = text_words("выключи свет в офисе сейчас")
-    assert notation([gigaam, gigaam, late], agree=2) == "выключи свет в офисе"
+    assert (
+        notation([gigaam, gigaam, late], agree=2)
+        == f"выключи свет в офисе <{NOTHING}|{NOTHING}|сейчас>"
+    )
+    assert notation([[], [], text_words("выключи свет")], agree=2) == (
+        f"<{NOTHING}|{NOTHING}|выключи свет>"
+    )
     # A tie stays a dispute; so do two engines, which can only tie or agree.
     four = [said("свет"), said("свет"), said("цвет"), said("цвет")]
     assert notation(four, agree=2) == "<свет|свет|цвет|цвет>"

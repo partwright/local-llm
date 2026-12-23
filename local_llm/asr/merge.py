@@ -120,12 +120,16 @@ def variant(words: tuple[Word, ...]) -> str:
 
 def settled(variants: tuple[tuple[Word, ...], ...], agree: int) -> tuple[Word, ...] | None:
     """A dispute's variant that at least `agree` engines wrote alike, by key, spelled by the first
-    of them; None below 2, below that count, or on a tie."""
+    of them; None below 2, below that count, or on a tie. Engines that heard nothing there never
+    settle it: two recognisers that missed a phrase would erase what Yandex heard of it."""
     if agree < 2:
         return None
     alike: dict[tuple[str, ...], list[tuple[Word, ...]]] = {}
     for words in variants:
-        alike.setdefault(tuple(key(w.text) for w in words), []).append(words)
+        if words:
+            alike.setdefault(tuple(key(w.text) for w in words), []).append(words)
+    if not alike:
+        return None
     sizes = sorted((len(group) for group in alike.values()), reverse=True)
     if sizes[0] < agree or (len(sizes) > 1 and sizes[1] == sizes[0]):
         return None
