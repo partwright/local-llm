@@ -89,6 +89,7 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
   phone; the wheel build now imports it before it ships.
 - v0.1.3 stubs the two TTS names upstream left out with TTS off, which stopped v0.1.1's build at the
   import check.
+- v0.1.4 ships the flat stream replies to the phone.
 - The release also carries the Mac's LocalLLM.app (`LocalLLM-macos-arm64.tar.gz`, built on a
   `macos-15` runner by `dist.sh --public`), and one `SHA256SUMS` over all five assets. `ship.sh`
   deploys that release, checked by hash, with the owner's context rendered in by the new
