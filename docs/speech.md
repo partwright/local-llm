@@ -80,10 +80,12 @@ disagreed in 60 places.
 - `WS /v1/audio/stream?recogniser=<name>&word=<w>`, `recogniser` repeated to merge: binary frames of
   f32 LE in, each to every recogniser at once; per frame JSON `{"text", "done", "spans"}` after
   postprocess, the first recogniser's text; a text frame `{"engine", "text"}` adds a text-only
-  engine; the text frame `finish` ends with `done: true`, the merged text and `engines`, each
-  engine's `{"text"}`, a recogniser's with `"words"`, each `{"text", "start", "end", "logp"}`; an
-  error is `{"error"}` then a close (1008 for the client's fault, 1011 for the server's). Tailnet
-  callers need the token in the handshake headers.
+  engine; each `skip=<w>` is cut from the start of every engine's final text before the merge (a
+  wake word Yandex's text already lacks would open every merge with a dispute); the text frame
+  `finish` ends with `done: true`, the merged text and `engines`, each engine's `{"text"}`, a
+  recogniser's with `"words"`, each `{"text", "start", "end", "logp"}`; an error is `{"error"}` then
+  a close (1008 for the client's fault, 1011 for the server's). Tailnet callers need the token in
+  the handshake headers.
 - `POST /v1/audio/transcriptions`: OpenAI's multipart (`file`, `model` = recogniser name or two
   joined by `+`, `response_format` json or text). WAV, 16-bit PCM or f32 at any rate and channel
   count: mixed to mono, resampled linearly to 16 kHz in plain Python (no resampler wheel known for

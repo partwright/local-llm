@@ -131,12 +131,25 @@ def notation(engines: list[list[Word]]) -> str:
     return " ".join(parts)
 
 
+def lead(words: list[Word], skip: frozenset[str]) -> list[Word]:
+    """Without the leading words in `skip`, by key: a wake word one engine hears and another's
+    text already lacks would open every merge with a dispute."""
+    n = 0
+    while n < len(words) and key(words[n].text) in skip:
+        n += 1
+    return words[n:]
+
+
 class Together:
     """One utterance on several recognisers, each taking every frame at once; engines that give
-    text only are added with `add` before the end. Until the end the text is the first's."""
+    text only are added with `add` before the end. Until the end the text is the first's. Words
+    in `skip` are cut from the start of every engine's final text before the merge."""
 
-    def __init__(self, names: list[str], utterances: list[Utterance]) -> None:
+    def __init__(
+        self, names: list[str], utterances: list[Utterance], skip: tuple[str, ...] = ()
+    ) -> None:
         self._names, self._utterances = names, utterances
+        self._skip = frozenset(key(word) for word in skip)
         if len(utterances) > 1:
             self._worded()
         self._texts: dict[str, str] = {}
@@ -169,9 +182,12 @@ class Together:
                 self.engines[name]["words"] = [dataclasses.asdict(w) for w in words]
         self.engines |= {name: {"text": text} for name, text in self._texts.items()}
         if len(self.engines) == 1 and finals:
-            return finals[0]  # one recogniser: its own text, nothing to merge
+            # One recogniser: its own text, nothing to merge.
+            if not self._skip:
+                return finals[0]
+            return " ".join(w.text for w in lead(text_words(finals[0]), self._skip))
         merged = [w or [] for w in heard] + [text_words(t) for t in self._texts.values()]
-        return notation(merged)
+        return notation([lead(words, self._skip) for words in merged])
 
     def close(self) -> None:
         self._pool.shutdown(wait=True)

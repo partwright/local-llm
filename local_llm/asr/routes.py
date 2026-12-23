@@ -104,13 +104,15 @@ class Opened:
         self.parts: list[tuple[str | None, Utterance]] = []
         self.utterance: Together | None = None
 
-    async def open(self, names: list[str | None], words: tuple[str, ...] = ()) -> Together:
+    async def open(
+        self, names: list[str | None], words: tuple[str, ...] = (), skip: tuple[str, ...] = ()
+    ) -> Together:
         """A failure hands back what opened."""
         try:
             for name in names:
                 self.parts.append((name, await self._speech.open(name, words)))
             labels = [name or self._speech.settings.default for name, _ in self.parts]
-            self.utterance = Together(labels, [u for _, u in self.parts])
+            self.utterance = Together(labels, [u for _, u in self.parts], skip)
         except BaseException:
             await self.done()
             raise
@@ -133,18 +135,20 @@ def router(speech: Speech, guard: Any) -> APIRouter:
         ws: WebSocket,
         recogniser: Annotated[list[str] | None, Query()] = None,
         word: Annotated[list[str] | None, Query()] = None,
+        skip: Annotated[list[str] | None, Query()] = None,
     ) -> None:
         """Binary frames of f32 LE mono 16 kHz in; per frame, the whole text so far as JSON
         {text, done, spans}; the text frame `finish` ends with done; an error is a JSON
         {error} and a close. Several `recogniser`s each take every frame; a text frame
         {"engine", "text"} adds an engine whose text the client has, such as Yandex's. Until the
         end the text is the first recogniser's; `done` brings the merged text and `engines`, each
-        engine's own text and a recogniser's words with their log-probabilities."""
+        engine's own text and a recogniser's words with their log-probabilities. Each `skip`
+        word is cut from the start of every engine's final text before the merge: a wake word."""
         await ws.accept()
         opened = Opened(speech)
         names: list[str | None] = list(recogniser or [None])
         try:
-            utterance = await opened.open(names, tuple(word or ()))
+            utterance = await opened.open(names, tuple(word or ()), tuple(skip or ()))
         except (UnknownRecogniser, NotDownloaded, MergeError) as e:
             return await fail(ws, str(e), status.WS_1008_POLICY_VIOLATION)
         except Exception as e:  # a library's load failure: the client hears why

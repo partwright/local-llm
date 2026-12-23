@@ -22,7 +22,7 @@ from starlette.websockets import WebSocketDisconnect
 from local_llm.app import create_app
 from local_llm.asr import numbers
 from local_llm.asr.audio import AudioError, frame, mono, read_wav, resample, to_speech
-from local_llm.asr.merge import NOTHING, notation, text_words
+from local_llm.asr.merge import NOTHING, lead, notation, text_words
 from local_llm.asr.models import ModelError, NotDownloaded, Pins
 from local_llm.asr.pieces import Pieces, clean, hotwords
 from local_llm.asr.pipe import Pipe, PipeError
@@ -487,6 +487,30 @@ def test_a_spelled_number_agrees_with_its_digits() -> None:
     assert notation([gigaam, yandex]) == "Поставь таймер на 25 минут."
     assert notation([said("на 15 минут"), text_words("на пять минут")]) == "на <15|пять> минут"
     assert notation([said("пять пять"), said("5 5")]) == "пять пять"
+
+
+def test_a_wake_word_is_cut_from_every_engine_before_the_merge(tmp_path: Path) -> None:
+    def said(text: str) -> list[Word]:
+        return [Word(w, i, i + 1, -0.1) for i, w in enumerate(text.split())]
+
+    skip = frozenset({"алиса", "алис"})
+    assert [w.text for w in lead(said("Алиса, Алис выключи свет"), skip)] == ["выключи", "свет"]
+    assert lead(said("свет Алиса"), skip) == said("свет Алиса")[:2]  # only at the start
+    says = {
+        "a": {"use": "tests.fakes:Saying", "says": "Алиса, выключи свет", "logp": -0.1},
+        "b": {"use": "tests.fakes:Saying", "says": "алиса выпивший свет", "logp": -0.5},
+    }
+    with TestClient(app_with(tmp_path, Settings(default="a", recognisers=says))) as c:
+        with c.websocket_connect("/v1/audio/stream?recogniser=a&recogniser=b&skip=Алиса") as ws:
+            ws.send_text(json.dumps({"engine": "yandex", "text": "Выключи свет"}))
+            ws.send_text("finish")
+            done = ws.receive_json()
+            # Merged without it; each engine's own text stays as heard.
+            assert done["text"] == "<выключи|выпивший|Выключи> свет"
+            assert done["engines"]["a"]["text"] == "Алиса, выключи свет"
+        with c.websocket_connect("/v1/audio/stream?recogniser=a&skip=алиса") as ws:
+            ws.send_text("finish")
+            assert ws.receive_json()["text"] == "выключи свет"
 
 
 def test_two_recognisers_merge_on_the_stream_and_the_file_route(tmp_path: Path) -> None:
