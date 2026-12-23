@@ -117,10 +117,13 @@ Code and Desktop at `<URL>/claude` ([design](design.md)). Claude Desktop ignores
 
 ## Deploy
 
-`ship.sh` builds with `dist.sh` and rsyncs over ssh to the `day` alias (user and key in
-`~/.ssh/config`); the app's own `install.sh` signs it ad hoc, writes the LaunchAgents, restarts the
-proxy and waits for `/health`. A host gets an app, never a checkout: nothing to `uv sync`, no
-Homebrew llama.cpp to upgrade under the measurements.
+`ship.sh` downloads `LocalLLM-macos-arm64.tar.gz` from the release `v<pyproject version>`, built by
+CI with `dist.sh --public` ([releases](releases.md)), checks it against `SHA256SUMS`, renders the
+owner's context into its rules with `context.sh`, and rsyncs over ssh to the `day` alias (user and
+key in `~/.ssh/config`); the app's own `install.sh` signs it ad hoc, writes the LaunchAgents,
+restarts the proxy and waits for `/health`. `ship.sh --local` builds with `dist.sh` here instead
+(arm64 macOS), for a commit no release carries; an unreachable release exits 77. A host gets an app,
+never a checkout: nothing to `uv sync`, no Homebrew llama.cpp to upgrade under the measurements.
 
 - **Inside LocalLLM.app** (~97 MB): uv's standalone CPython 3.14 without tkinter, idle and tests;
   the locked runtime packages under `Resources/app/site`; the proxy, compiled at build since the app
@@ -130,6 +133,8 @@ Homebrew llama.cpp to upgrade under the measurements.
 - **The host needs** arm64 macOS, Tailscale.app and ssh login. `install.sh uninstall` removes the
   agents and the tailnet route, never the state.
 - `CFBundleVersion` names the commit (`-dirty` for uncommitted builds) and the llama.cpp build.
+- The checkout's `tools/render_context.py` (stdlib only) renders the context, so a release ships
+  from any host with uv and nothing downloaded runs there.
 
 ## More
 

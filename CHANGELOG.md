@@ -82,6 +82,10 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
   llama-server to run.
 - v0.1.1 builds the wheel's re2, which v0.1.0 left undefined so sherpa-onnx failed at import on the
   phone; the wheel build now imports it before it ships.
+- The release also carries the Mac's LocalLLM.app (`LocalLLM-macos-arm64.tar.gz`, built on a
+  `macos-15` runner by `dist.sh --public`), and one `SHA256SUMS` over all five assets. `ship.sh`
+  deploys that release, checked by hash, with the owner's context rendered in by the new
+  `context.sh`; `ship.sh --local` builds here as before.
 - Not yet: the relay needs a live kubectl login; a first release run and coderote's download of it;
   the static wheel checked on the emulator (the build against Alpine's shared onnxruntime passed
   there).
