@@ -33,6 +33,14 @@ variable `ARM64_RUNNER` names another), and `dist.sh --public` on `macos-15` (`M
 free for a public repository. On a tag a third job waits for both, writes one `SHA256SUMS` over all
 five assets and publishes them together. A manual run only uploads each job's assets as an artifact.
 
+The caches below live on master: a run restores only its own ref's caches and the default branch's,
+and a tag never sees another tag's ([GitHub's cache
+restrictions](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching)).
+Until v0.1.4 every cache sat under its tag, so each release rebuilt everything (v0.1.3: 37.6 min).
+So master builds whenever `natives/`, `wheels/`, `tinyasr-pipe/`, `dist.sh` or the workflow move,
+and weekly against the 7-day eviction; push such a change to master and let it finish before the
+tag.
+
 - **llama-server**: [`natives/llama/`](../natives/llama), moved from coderote: llama.cpp by commit
   and archive hash in `pins.env`, built by `build.sh` on an aarch64 musl host with g++, cmake and
   ninja, else by `llama.sh` in the sherpa wheel's Alpine image and toolchain (one Alpine for every
@@ -40,7 +48,7 @@ five assets and publishes them together. A manual run only uploads each job's as
   (`LLAMA_CACHE`) under the hash of `natives/llama/` and the Alpine pins, so a tag that moves
   neither skips the build.
 - **tinyasr-pipe**: rustup's `rust-lld` and the musl target, no C toolchain; CI installs the phone's
-  Rust version (`RUST_VERSION`). 29 s on the S26.
+  Rust version (`RUST_VERSION`). 29 s on the S26. CI caches the crates and `target/`.
 - **sherpa-onnx**: `wheel.sh` in Docker, 30 minutes on the runner (v0.1.1: onnxruntime 22, the
   extension 8), so CI caches the wheel under the hash of its `pins.env`, `build.sh` and
   `build-requirements.txt`; a pin move rebuilds it. ccache lives in a host folder

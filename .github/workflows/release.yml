@@ -2,11 +2,24 @@
 # runner, the musl parts inside the pinned Alpine image in Docker; the Mac's LocalLLM.app by
 # dist.sh --public on an arm64 macOS runner. A tag v<version> publishes both with one SHA256SUMS; a
 # manual run only uploads each job's assets as an artifact.
+#
+# A run restores only caches of its own ref and of master: a tag never sees another tag's. So
+# master builds whenever a cached input moves, and weekly against the 7-day eviction, and every
+# tag restores from there.
 name: release
 
 on:
   push:
     tags: ["v*"]
+    branches: [master]
+    paths:
+      - natives/**
+      - wheels/**
+      - tinyasr-pipe/**
+      - dist.sh
+      - .github/workflows/release.yml
+  schedule:
+    - cron: "17 3 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -62,6 +75,16 @@ jobs:
         with:
           path: ${{ env.LLAMA_CACHE }}
           key: llama-server-musl-${{ hashFiles('natives/llama/**', 'wheels/sherpa-onnx-musl/pins.env') }}
+
+      # tinyasr-pipe's crates and target: a source change recompiles only tinyasr itself.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            tinyasr-pipe/target
+          key: cargo-musl-${{ env.RUST_VERSION }}-${{ hashFiles('tinyasr-pipe/Cargo.lock', 'tinyasr-pipe/src/**', 'tinyasr-pipe/vendor/**') }}
+          restore-keys: cargo-musl-${{ env.RUST_VERSION }}-
 
       # A failed wheel saves no wheel, but its compiles stay: onnxruntime is most of the hour, and
       # a fix after it fails rebuilds from hits. Saved under the run, restored from the newest.

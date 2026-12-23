@@ -74,5 +74,5 @@
   queued frames, fix only a live tail sized from measured cost
 
 26.12.23 · impact: high · effort: 1h
-- 🧊 CI caches never hit: each lives under its tag's ref, invisible to the next tag; build them on
+- ✅ 🧊 CI caches never hit: each lives under its tag's ref, invisible to the next tag; build them on
   master (paths filter on natives, wheels, tinyasr-pipe) so tag runs restore from the default branch
