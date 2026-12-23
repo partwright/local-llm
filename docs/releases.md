@@ -51,6 +51,10 @@ five assets and publishes them together. A manual run only uploads each job's as
 - **LocalLLM.app**: what `dist.sh` builds on the owner's Mac ([deploy](README.md#deploy)) minus the
   context; CI caches llama.cpp's macOS tarball by its build and cargo by `Cargo.lock`. Tarred with
   `COPYFILE_DISABLE`, so no AppleDouble files; no codesign, `install.sh` signs ad hoc on the host.
+  llama.cpp's tarball is pinned by sha256 in `dist.sh` beside its build and checked on every build,
+  cached or not: a release asset can be replaced under the same URL, and our `SHA256SUMS` would
+  vouch for whatever came. `tools/llama-mac-bump.sh <build>` moves both lines, taking the hash from
+  GitHub's release metadata and checking it against the downloaded file.
 - **Missing toolchain**: each script exits 77 (no uv, no cargo or musl target, no musl g++ and no
   Docker); `release.sh` refuses uncommitted changes in the source it archives.
 

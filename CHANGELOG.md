@@ -80,6 +80,8 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
   executables, the musl site with our sherpa-onnx wheel (it and llama-server cached by their pins),
   the source and `SHA256SUMS` (`release.sh`, `docs/releases.md`). `--server PATH` names the
   llama-server to run.
+- The Mac's llama.cpp tarball is pinned by sha256 in `dist.sh`; `tools/llama-mac-bump.sh <build>`
+  moves the build and its hash together.
 - v0.1.1 builds the wheel's re2, which v0.1.0 left undefined so sherpa-onnx failed at import on the
   phone; the wheel build now imports it before it ships.
 - The release also carries the Mac's LocalLLM.app (`LocalLLM-macos-arm64.tar.gz`, built on a

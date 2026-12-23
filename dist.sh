@@ -14,8 +14,10 @@ cd "$(dirname "$0")"
 OUT="${LAB_DIST:-$(git rev-parse --show-toplevel)/dist/$(basename "$PWD")}"
 mkdir -p "$OUT"
 
-# The build every number in docs/README.md was measured on.
+# The build every number in docs/README.md was measured on, and its macOS tarball's sha256:
+# tools/llama-mac-bump.sh <build> moves both.
 LLAMA_BUILD=b12977
+LLAMA_SHA256=3eca6041c3a4e1a42c56136c34b88c55f5dc52028b8947f3e688548de1d7b1c9
 # The lab gate keeps this file equal to the lab root's pin.
 PYTHON=$(cat .python-version)
 cache=$PWD/.cache/build
@@ -35,6 +37,10 @@ if [ ! -f "$tarball" ]; then
     "https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA_BUILD/$(basename "$tarball")"
   mv "$tarball.part" "$tarball"
 fi
+# Checked on every build, cached or not: a release asset can be replaced under the same URL.
+got=$(shasum -a 256 "$tarball" | cut -d' ' -f1)
+[ "$got" = "$LLAMA_SHA256" ] ||
+  { echo "llama.cpp $LLAMA_BUILD: tarball hashes to $got, dist.sh pins $LLAMA_SHA256"; exit 1; }
 unpacked=$cache/llama-$LLAMA_BUILD
 rm -rf "$unpacked" && mkdir -p "$unpacked"
 tar -xzf "$tarball" -C "$unpacked" --strip-components 1
