@@ -60,3 +60,7 @@
 
 26.12.23 · impact: med · effort: 1h
 - 🔐 Speech files pass `asr/models.py` `_whole()` on size alone; check sha256 like `hub.py` does
+
+26.12.23 · impact: high · effort: 1d
+- 🎯 wordfix replaces unconditionally: gate each replacement on the recogniser's word probability
+  and the words around it; owner's dictation 05:00
