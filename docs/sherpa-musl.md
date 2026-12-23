@@ -49,6 +49,11 @@ undefined symbols, so v0.1.0's wheel built, passed auditwheel and failed at impo
 (`re2::RE2::RE2` not found). The build now makes the `re2` target, then imports the wheel in the
 same Alpine image and stops if that fails.
 
+That check caught the next failure at once (v0.1.1): with TTS off the extension stubs TTS's names as
+`None` for `__init__.py`'s single import, but upstream never stubbed `GenerationConfig` and
+`OfflineTtsSupertonicModelConfig`. The build adds both stubs and stops if the stub list moved; the
+two are the whole gap, found by comparing the import with every name the ungated sources define.
+
 It began as a public repository of its own, built twice on GitHub's arm64 runners and attested.
 local-llm is public now, so the same runners build it for each release, cached by its pins.
 

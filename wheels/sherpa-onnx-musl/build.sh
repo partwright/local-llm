@@ -67,6 +67,13 @@ sed -i 's/set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)/set(CMAKE_INTERPROCEDURAL_O
     CMakeLists.txt
 grep -q 'set(CMAKE_INTERPROCEDURAL_OPTIMIZATION OFF)' CMakeLists.txt ||
     { echo "the LTO line moved: CMakeLists.txt not patched" >&2; exit 1; }
+# With TTS off, the extension stubs TTS's names as None for __init__.py's one import, but upstream
+# never stubbed GenerationConfig and OfflineTtsSupertonicModelConfig: import fails (v0.1.1's build).
+stub='m.attr("SentencePieceTokenizer") = py::none();'
+grep -qF "$stub" sherpa-onnx/python/csrc/sherpa-onnx.cc ||
+    { echo "the TTS stubs moved: sherpa-onnx.cc not patched" >&2; exit 1; }
+sed -i "s|$stub|$stub m.attr(\"GenerationConfig\") = py::none(); m.attr(\"OfflineTtsSupertonicModelConfig\") = py::none();|" \
+    sherpa-onnx/python/csrc/sherpa-onnx.cc
 export SHERPA_ONNXRUNTIME_LIB_DIR="$WORK/ort-lib" SHERPA_ONNXRUNTIME_INCLUDE_DIR="$WORK/ort-include"
 # GCC 15 no longer pulls <cstdint> in through other headers; kaldi_native_io relies on it.
 export CXXFLAGS="-include cstdint $MAP" CFLAGS="$MAP"
