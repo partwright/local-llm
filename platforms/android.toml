@@ -53,8 +53,7 @@ languages = ["ru", "en"]
 start = "ru"
 # Two big cores on the S26 Ultra; the helper caps itself at those.
 threads = 4
-# coderote's libtinyasr.so predates the words line, so nothing asks for it: its words reach the
-# client as text only. Either true (or PUT .../words) fails every utterance until coderote ships
-# tinyasr-pipe/build.sh's helper.
-timestamps = false
-probabilities = false
+# Word times and chances from tinyasr-pipe/build.sh's helper, which the release ships; coderote's
+# older libtinyasr.so lacks the words argument and fails every utterance with either on.
+timestamps = true
+probabilities = true
