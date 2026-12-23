@@ -32,6 +32,8 @@ from .live import QueueView, SlotView
 from .plugins import Kind, Plugins
 from .plugins import build as build_seam
 from .prompt import PromptRules, RulesStats, append_note, first_turn, strip_notes
+from .reading.readers import Readers
+from .reading.routes import router as reading_router
 from .registry import Capability, Cutoff, ModelEntry, Registry, RegistryError, RemoteFile
 from .speed import Group, SpeedStats
 from .storage import Storage, Usage
@@ -251,6 +253,7 @@ def create_app(
     kept = Kept(cfg.state)
     backends = Backends(cfg, registry, speed, engine, progress, prefix, transport, kept=kept)
     speech = Speech(cfg.asr, cfg.state, plugins, hub_transport, kept)
+    readers = Readers(cfg.reading, cfg.state, hub_transport, plugins.reading)
 
     guard = Depends(TokenGuard(load_or_create_token(cfg.state / "token")))
 
@@ -271,6 +274,7 @@ def create_app(
             await backends.unload(force=True)
             await backends.aclose()
             await speech.aclose()
+            await readers.aclose()
             await hub.aclose()
 
     app = FastAPI(title="local-llm", description=DESCRIPTION, lifespan=lifespan)
@@ -688,5 +692,6 @@ def create_app(
     app.include_router(public)
     app.include_router(admin)
     app.include_router(speech_router(speech, guard))
+    app.include_router(reading_router(readers, guard))
     app.include_router(inference)  # last: its catch-all would shadow everything after it
     return app

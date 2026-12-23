@@ -10,6 +10,7 @@ bash -n probes/bench/models.sh conformance/run.sh tinyasr-pipe/build.sh release.
   { echo "natives/llama/pins.env: not a full commit and sha256"; exit 1; }
 (cd tinyasr-pipe && cargo test --quiet --locked)
 wheels/sherpa-onnx-musl/check.sh
+wheels/onnxruntime-musl/check.sh
 uvx ruff check local_llm tests probes conformance
 uvx ruff format --check local_llm tests conformance
 uvx pyright

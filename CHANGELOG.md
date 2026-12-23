@@ -96,6 +96,13 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
   `macos-15` runner by `dist.sh --public`), and one `SHA256SUMS` over all five assets. `ship.sh`
   deploys that release, checked by hash, with the owner's context rendered in by the new
   `context.sh`; `ship.sh --local` builds here as before.
+- Reading for anketa: `POST /v1/ocr` (PP-OCRv5 mobile detector and East Slavic reader) and `POST
+  /v1/ner` (rubert-base-pii-ner, windows of 510 tokens), ported step for step from anketa's Kotlin:
+  D28's twelve invented screenshots read 0.27% CER, 80/80 numbers, the app's text on every one, on
+  the Mac and on musl. Models pinned and downloaded like the speech models (`/admin/readers`),
+  loaded on demand, freed after 30 idle seconds (`docs/reading.md`).
+- onnxruntime 1.28.2's Python wheel for CPython 3.14 on musl aarch64, absent from PyPI, built from
+  the sherpa wheel's pins (`wheels/onnxruntime-musl/`) into the phone's site.
 - Not yet: the relay needs a live kubectl login; a first release run and coderote's download of it;
   the static wheel checked on the emulator (the build against Alpine's shared onnxruntime passed
   there).

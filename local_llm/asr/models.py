@@ -1,6 +1,7 @@
-"""Speech models: files pinned with size and sha256 in a config file, downloaded in the background
-into the state's `speech/<model>/`; a file under its final name is whole, since the hub renames a
-`.part` only once its sha256 matches."""
+"""Pinned models, speech's and the readers': files pinned with size and sha256 in a config file,
+downloaded in the background into a folder of the state (`speech/<model>/`, `reading/<model>/`); a
+file under its final name is whole, since the hub renames a `.part` only once its sha256
+matches."""
 
 from __future__ import annotations
 
@@ -58,7 +59,7 @@ class ModelFiles:
     def require(self) -> None:
         """Raises unless every file is in place: a load would fail deep in the library instead."""
         if missing := self.missing():
-            raise NotDownloaded(f"speech model {self.id} not downloaded (lacks {missing[0]})")
+            raise NotDownloaded(f"model {self.id} not downloaded (lacks {missing[0]})")
 
     def bytes_on_disk(self) -> int:
         if not self.folder.is_dir():
@@ -99,7 +100,7 @@ class Pins:
 
     def files(self, model: str, root: Path) -> ModelFiles:
         if model not in self.models:
-            raise ModelError(f"no speech model {model!r}; known: {', '.join(sorted(self.models))}")
+            raise ModelError(f"no model {model!r}; known: {', '.join(sorted(self.models))}")
         return ModelFiles(model, root / model, self.models[model])
 
 
@@ -135,10 +136,10 @@ class Downloads:
                 pin = RemoteFile(f.name, f.bytes, f.sha256)
                 await self._hub.fetch_url(f.url, pin, model.path(f.name), progress)
             job.state = State.READY
-            log.info("speech model %s ready", model.id)
+            log.info("model %s ready", model.id)
         except (HubError, httpx.HTTPError, OSError) as e:
             job.state, job.error = State.FAILED, str(e)
-            log.error("speech model %s download failed: %s", model.id, e)
+            log.error("model %s download failed: %s", model.id, e)
 
     def progress(self, model: ModelFiles) -> Progress | None:
         """None when no download ran in this process."""
@@ -164,5 +165,5 @@ class Downloads:
             await asyncio.gather(job.task, return_exceptions=True)
         freed = model.bytes_on_disk()
         await asyncio.to_thread(shutil.rmtree, model.folder, True)
-        log.info("speech model %s removed, %d bytes", model.id, freed)
+        log.info("model %s removed, %d bytes", model.id, freed)
         return freed

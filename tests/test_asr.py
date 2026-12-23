@@ -147,7 +147,7 @@ def test_each_platform_builds_its_recognisers(tmp_path: Path, platform: str) -> 
 def test_an_unknown_model_or_default_fails_at_start(tmp_path: Path) -> None:
     pins = pins_file(tmp_path, {"a.bin": b"a"})
     bad = Settings(models=pins, recognisers={"c": {"use": "tests.fakes:Counting", "model": "x"}})
-    with pytest.raises(ModelError, match="no speech model 'x'; known: m"):
+    with pytest.raises(ModelError, match="no model 'x'; known: m"):
         Speech(bad, tmp_path)
     with pytest.raises(SpeechError, match="default"):
         Speech(replace(counting(), default="nope"), tmp_path)

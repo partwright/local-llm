@@ -147,3 +147,20 @@ postprocess = [
 #     start: the language assumed until the first pick; threads: at most this many. With
 #     timestamps and probabilities both false the helper is not asked for its words line.
 #   use = "pkg.mod:Attr": your own class with start(words) -> Utterance and close().
+
+[reading]
+# Pictures' text (OCR) and names in a text (NER) on onnxruntime, the `reading` extra
+# (docs/reading.md). Models pinned to a commit and each file's sha256, relative to this file or
+# absolute; POST /admin/readers/<ocr|ner>/download fetches one.
+models = "platforms/reading/models.toml"
+# A reader frees its model after this long without a request; the next request loads it again.
+idle_unload_seconds = 30
+# onnxruntime's threads a request; one request at a time a reader.
+threads = 4
+# The model each reader runs, a name in the file above; empty: that route answers 404.
+ocr = "ppocr-v5-eslav"
+ner = "rubert-pii-ner"
+# NER reads a long text in windows of this many model tokens (at most 510, the model's 512 less
+# its two markers), each repeating this many from the one before, so a name at an edge has context.
+window_tokens = 510
+overlap_tokens = 128

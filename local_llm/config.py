@@ -13,11 +13,12 @@ from typing import Any
 from .asr.speech import Settings as SpeechSettings
 from .catalogue import Settings as CatalogueSettings
 from .plugins import Kind
+from .reading.readers import Settings as ReadingSettings
 
 OVERRIDE = "config.toml"  # in the state directory; its keys win over the platform's and defaults
 PLATFORMS = "platforms"  # beside the bundled config.toml: one overlay per host kind
 SEAMS = {kind.value for kind in Kind}
-ASR, RECOGNISERS = "asr", "recognisers"
+ASR, RECOGNISERS, READING = "asr", "recognisers", "reading"
 
 
 class PlatformError(ValueError):
@@ -111,6 +112,7 @@ class Config:
     models: dict[str, dict[str, Any]] = field(default_factory=dict)  # [models.<name>] as written
     catalogue: CatalogueSettings = field(default_factory=CatalogueSettings)
     asr: SpeechSettings = field(default_factory=SpeechSettings)
+    reading: ReadingSettings = field(default_factory=ReadingSettings)
 
     @property
     def defaults(self) -> Server:
@@ -166,4 +168,5 @@ class Config:
             models=raw.get("models", {}),
             catalogue=CatalogueSettings.from_table(raw.get("catalogue", {}), defaults.parent),
             asr=SpeechSettings.from_table(raw.get(ASR, {}), defaults.parent),
+            reading=ReadingSettings.from_table(raw.get(READING, {}), defaults.parent),
         )

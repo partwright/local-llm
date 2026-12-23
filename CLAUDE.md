@@ -16,6 +16,10 @@ and its reasons. Public repository, checked out inside the lab.
   input goes in its `pins.env` by digest, version or commit; its `check.sh`, run by ours, refuses an
   apk package without a version. After a build, by hand: install the wheel into coderote's sysroot
   on the emulator and run the GigaAM probe; the text must match the Mac's.
+- [`wheels/onnxruntime-musl/`](wheels/onnxruntime-musl) builds the phone's onnxruntime wheel for the
+  readers from the sherpa wheel's `pins.env`, so both build one onnxruntime source. After a build,
+  by hand: `probes/reading.py` against the server in coderote's sysroot on the emulator must PASS
+  ([docs/reading.md](docs/reading.md)).
 - [`tinyasr-pipe/`](tinyasr-pipe) is tinyasr's helper for the Mac and, built with `--phone`, for
   coderote; tinyasr is vendored with `tinyasr.patch`, which a pin move reapplies
   ([docs/speech.md](docs/speech.md)).

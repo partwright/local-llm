@@ -18,6 +18,7 @@ if TYPE_CHECKING:  # both import config, which imports this module
     from .engine import Engine
     from .prefixes import Prefix
     from .progress import Progress
+    from .reading.readers import OpenModel
 
 
 class Kind(StrEnum):
@@ -66,6 +67,7 @@ class Plugins:
     progress: Progress | None = None
     recognisers: dict[str, Recogniser] | None = None  # by name, over config's of that name
     postprocess: list[Postprocess] | None = None  # in place of config's list
+    reading: OpenModel | None = None  # opens the readers' ONNX models in place of onnxruntime
 
 
 def resolve(kind: Kind, spec: str) -> Any:

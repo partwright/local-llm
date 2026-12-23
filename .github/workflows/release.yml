@@ -41,6 +41,8 @@ jobs:
       LLAMA_CACHE: ${{ github.workspace }}/.cache/release/llama
       # The wheel build's compiler cache, kept across runs, failed ones too (wheel.sh mounts it).
       CCACHE_HOST_DIR: ${{ github.workspace }}/.cache/release/ccache
+      ORT_WHEELS: ${{ github.workspace }}/.cache/release/onnxruntime
+      ORT_CCACHE_HOST_DIR: ${{ github.workspace }}/.cache/release/ort-ccache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -70,6 +72,12 @@ jobs:
           path: ${{ env.SHERPA_WHEELS }}
           key: sherpa-onnx-musl-${{ hashFiles('wheels/sherpa-onnx-musl/pins.env', 'wheels/sherpa-onnx-musl/build.sh', 'wheels/sherpa-onnx-musl/build-requirements.txt') }}
 
+      # onnxruntime's own wheel, from the sherpa wheel's onnxruntime pins: most of an hour too.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.ORT_WHEELS }}
+          key: onnxruntime-musl-${{ hashFiles('wheels/sherpa-onnx-musl/pins.env', 'wheels/onnxruntime-musl/build.sh', 'wheels/onnxruntime-musl/build-requirements.txt') }}
+
       # llama-server takes minutes; it changes only with its pins, patch, build scripts and image.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -96,6 +104,14 @@ jobs:
             sherpa-ccache-${{ hashFiles('wheels/sherpa-onnx-musl/pins.env') }}-
             sherpa-ccache-
 
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.ORT_CCACHE_HOST_DIR }}
+          key: ort-ccache-${{ hashFiles('wheels/sherpa-onnx-musl/pins.env') }}-${{ github.run_id }}
+          restore-keys: |
+            ort-ccache-${{ hashFiles('wheels/sherpa-onnx-musl/pins.env') }}-
+            ort-ccache-
+
       - name: Build
         run: ./release.sh dist/release
 
@@ -103,8 +119,8 @@ jobs:
       - name: Compiler cache readable
         if: always()
         run: |
-          mkdir -p "$CCACHE_HOST_DIR"
-          sudo chmod -R a+rwX "$CCACHE_HOST_DIR"
+          mkdir -p "$CCACHE_HOST_DIR" "$ORT_CCACHE_HOST_DIR"
+          sudo chmod -R a+rwX "$CCACHE_HOST_DIR" "$ORT_CCACHE_HOST_DIR"
 
       # A cache that failed to save costs the next run time, never this release.
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -113,6 +129,13 @@ jobs:
         with:
           path: ${{ env.CCACHE_HOST_DIR }}
           key: sherpa-ccache-${{ hashFiles('wheels/sherpa-onnx-musl/pins.env') }}-${{ github.run_id }}
+
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: always()
+        continue-on-error: true
+        with:
+          path: ${{ env.ORT_CCACHE_HOST_DIR }}
+          key: ort-ccache-${{ hashFiles('wheels/sherpa-onnx-musl/pins.env') }}-${{ github.run_id }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

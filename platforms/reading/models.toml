@@ -1,0 +1,25 @@
+# Reading models, for pictures and for names in a text: every file pinned to a commit with its size
+# and sha256, the files anketa pins (its ModelCatalog.kt and decisions-models.md D22 and D28, read
+# 2026-12-23; Hugging Face's X-Linked-Etag for the ONNX files, the downloaded bytes for the rest).
+# `[reading] ocr` and `ner` name one each; `POST /admin/readers/<name>/download` fetches it into the
+# state's reading/<model>/, a file taking its name only once its sha256 matches.
+
+hosts = ["huggingface.co", "us.aws.cdn.hf.co"]
+
+[models."ppocr-v5-eslav"]
+# PaddlePaddle's ONNX exports of PP-OCRv5's mobile detector and its East Slavic reader, Apache-2.0;
+# the reader's alphabet is its inference.yml's character_dict.
+files = [
+  { name = "det.onnx", bytes = 4_826_518, sha256 = "a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d", url = "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx/resolve/e6f4fa85f00e168c862bc462aebca69eef9b3d3d/inference.onnx" },
+  { name = "rec.onnx", bytes = 7_887_627, sha256 = "b3018ef2b09a0250b6e0c8e871c927098363e5fd4df890cc68e8358eb0aaf1bd", url = "https://huggingface.co/PaddlePaddle/eslav_PP-OCRv5_mobile_rec_onnx/resolve/9a32171fc5718746875e1a261818884517975013/inference.onnx" },
+  { name = "rec.yml", bytes = 4_538, sha256 = "025039bac23eb4a308efcefa4d58eab3af440767815c6ba6938468bf6353ee5a", url = "https://huggingface.co/PaddlePaddle/eslav_PP-OCRv5_mobile_rec_onnx/resolve/9a32171fc5718746875e1a261818884517975013/inference.yml" },
+]
+
+[models."rubert-pii-ner"]
+# A third party's fp16 ONNX export of redmadrobot-rnd/rubert-base-pii-ner, Apache-2.0: BERT pieces
+# labelled B-/I- per entity; the labels are config.json's id2label.
+files = [
+  { name = "model.fp16.onnx", bytes = 355_541_615, sha256 = "039aba6be0c64f50f37c64ddc6c6d4e2fd91cbdcf5c9291056ec6bc96c70a501", url = "https://huggingface.co/lockR/rubert-base-pii-ner-onnx/resolve/ea7610b22808c509c0c8b7c7b0f6639c19684d08/model.optimized.fp16.onnx" },
+  { name = "tokenizer.json", bytes = 3_714_701, sha256 = "f61eee9d0dc18f14c195321a37eadf9e5aeb3a323bc278dec689adeb89dec1b9", url = "https://huggingface.co/lockR/rubert-base-pii-ner-onnx/resolve/ea7610b22808c509c0c8b7c7b0f6639c19684d08/tokenizer.json" },
+  { name = "config.json", bytes = 2_831, sha256 = "f4eeba88d1503a56d629195c9307d42c1acf4ce53ab88fdaecfc754fd0745cf9", url = "https://huggingface.co/lockR/rubert-base-pii-ner-onnx/resolve/ea7610b22808c509c0c8b7c7b0f6639c19684d08/config.json" },
+]
