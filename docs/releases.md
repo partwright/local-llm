@@ -47,9 +47,9 @@ as an artifact.
 
 ## Checked, and not yet
 
-- Here, on the phone: both natives build; `release.sh` end to end with a stand-in sherpa wheel; the
-  site's `pydantic_core` (`musllinux_1_1`) imports on the sysroot's Python; actionlint 1.7.12 passes
-  the workflow.
+- Here, on the phone: both natives build; `release.sh` end to end with a stand-in sherpa wheel,
+  twice, every asset byte-identical; the site's `pydantic_core` (`musllinux_1_1`) imports on the
+  sysroot's Python; actionlint 1.7.12 passes the workflow.
 - Only CI proves: Docker builds of llama-server and the wheel on the runner, the cache, `gh
   release`. After the first release, by hand: coderote's download on the emulator and the GigaAM
   probe ([CLAUDE.md](../CLAUDE.md)).
