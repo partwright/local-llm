@@ -19,7 +19,6 @@ Encode = Callable[[NDArray[np.int64]], NDArray[np.float32]]
 OUTSIDE = "O"
 CONTINUATION = "##"
 MAX_WORD = 100  # BERT's max_input_chars_per_word: a longer word is one unknown piece
-MARKERS = 2  # [CLS] and [SEP] around every window
 # Java's Character.isWhitespace, which the Kotlin tokenizer splits on: Unicode spaces but the
 # non-breaking ones, and the ASCII separators.
 JAVA_SPACE = frozenset("\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f")

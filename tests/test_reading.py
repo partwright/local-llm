@@ -6,6 +6,8 @@ import hashlib
 import io
 import json
 import math
+import subprocess
+import sys
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -366,6 +368,26 @@ def test_reading_errors_answer_with_their_cause(tmp_path: Path) -> None:
         assert r.status_code == 422
         remote = c.post("/v1/ocr", files={"file": ("a.png", picture())}, headers=REMOTE)
         assert remote.status_code == 401
+
+
+class NoOnnxruntime:
+    def __call__(self, path: Path, threads: int) -> Any:
+        raise ImportError("No module named 'onnxruntime'")
+
+
+def test_a_site_without_the_reading_extra_answers_503_and_serves_the_rest(tmp_path: Path) -> None:
+    with TestClient(app_with(tmp_path, NoOnnxruntime())) as c:  # pyright: ignore[reportArgumentType]
+        downloaded(c, "ocr")
+        r = c.post("/v1/ocr", files={"file": ("a.png", picture())})
+        assert r.status_code == 503 and "reading extra" in r.json()["detail"]
+        assert c.get("/v1/models").status_code == 200
+
+
+def test_the_server_imports_without_numpy() -> None:
+    """coderote's site has no reading extra: numpy, onnxruntime and Pillow load only with a reader."""
+    blocked = "import sys; sys.modules.update(numpy=None, onnxruntime=None, PIL=None); "
+    code = blocked + "import local_llm.app, local_llm.__main__"
+    subprocess.run([sys.executable, "-c", code], check=True, cwd=Path(__file__).parent.parent)
 
 
 def test_a_reader_is_released_when_idle_and_its_files_removed(tmp_path: Path) -> None:

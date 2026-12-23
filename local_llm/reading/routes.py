@@ -11,8 +11,7 @@ from fastapi import APIRouter, File, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field
 
 from ..asr.models import ModelError, NotDownloaded
-from .ocr import PictureError
-from .readers import Busy, Name, Readers, ReaderState, ReadingError, UnknownReader
+from .readers import Busy, Name, PictureError, Readers, ReaderState, ReadingError, UnknownReader
 
 log = logging.getLogger(__name__)
 
@@ -73,8 +72,9 @@ def router(readers: Readers, guard: Any) -> APIRouter:
         except PictureError as e:
             raise HTTPException(400, str(e)) from e
         except ImportError as e:
-            log.error("reader %s: onnxruntime missing: %s", name, e)
-            raise HTTPException(503, f"onnxruntime missing (the reading extra): {e}") from e
+            log.error("reader %s: the reading extra is not installed: %s", name, e)
+            detail = f"{name}: the reading extra (onnxruntime, numpy, Pillow) is not installed: {e}"
+            raise HTTPException(503, detail) from e
         except Exception as e:  # a model that fails to load or run: the client hears why
             log.exception("reader %s failed", name)
             raise HTTPException(503, f"{name} failed: {e}") from e

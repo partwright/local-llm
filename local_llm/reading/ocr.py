@@ -13,6 +13,8 @@ from pathlib import Path
 import numpy as np
 from numpy.typing import NDArray
 
+from .readers import PictureError
+
 # A model: a float tensor and its shape in, a float tensor out.
 Run = Callable[[NDArray[np.float32]], NDArray[np.float32]]
 Floats = NDArray[np.float32]
@@ -31,10 +33,6 @@ HEIGHT = 48
 MAX_WIDTH = 3200
 MAX_SAMPLES = 4  # samples per axis a shrinking resize averages, so thin strokes are not skipped
 DICT_KEY = "character_dict:"
-
-
-class PictureError(ValueError):
-    """Not a picture Pillow can decode."""
 
 
 @dataclass(frozen=True)

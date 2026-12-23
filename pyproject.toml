@@ -10,18 +10,18 @@ dependencies = [
   "httpx>=0.27",
   "python-multipart>=0.0.20",
   "wsproto>=1.2",
-  "numpy>=2",
 ]
 
 [project.optional-dependencies]
 # Speech through sherpa-onnx (GigaAM); imported only when that recogniser loads.
 asr = ["sherpa-onnx>=1.12"]
-# Pictures and names through onnxruntime, imported only when a reader loads; 1.28 on both hosts:
-# the phone's is ours, built from the same source (wheels/onnxruntime-musl).
-reading = ["onnxruntime>=1.28,<1.29", "pillow>=11"]
+# Pictures and names through onnxruntime, numpy and Pillow, imported only when a reader loads;
+# onnxruntime 1.28 on both hosts: the phone's is ours, from the same source (wheels/onnxruntime-musl).
+reading = ["onnxruntime>=1.28,<1.29", "numpy>=2", "pillow>=11"]
 
 [dependency-groups]
-dev = ["pytest>=8", "pillow>=11"]
+# The reading tests run their code on fake models, without onnxruntime.
+dev = ["pytest>=8", "numpy>=2", "pillow>=11"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

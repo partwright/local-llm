@@ -1,7 +1,7 @@
 """The two readers on onnxruntime, OCR for pictures and NER for names in a text: each model pinned in
 the `[reading] models` file, downloaded into the state's `reading/<model>/`, loaded by its first
-request and released `idle_unload_seconds` after its last. onnxruntime (the `reading` extra) is
-imported only at a load."""
+request and released `idle_unload_seconds` after its last. The `reading` extra (onnxruntime,
+numpy, Pillow) is imported only at a load, so a site without it serves everything else."""
 
 from __future__ import annotations
 
@@ -11,16 +11,19 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Protocol, TypedDict
+from typing import TYPE_CHECKING, Any, Protocol, TypedDict
 
 import httpx
-import numpy as np
-from numpy.typing import NDArray
 
 from ..asr.models import Downloads, ModelFiles, Pins
 from ..downloads import Progress
 from ..hub import Hub
-from . import ner, ocr
+
+if TYPE_CHECKING:
+    import numpy as np
+    from numpy.typing import NDArray
+
+    from . import ner, ocr
 
 log = logging.getLogger(__name__)
 FOLDER = "reading"  # in the state directory
@@ -29,6 +32,7 @@ KEYS = {"models", "idle_unload_seconds", "threads", "ocr", "ner", "window_tokens
 DETECTOR, READER, ALPHABET = "det.onnx", "rec.onnx", "rec.yml"
 ENCODER, TOKENIZER, LABELS = "model.fp16.onnx", "tokenizer.json", "config.json"
 MODEL_TOKENS = 512  # BERT's positions, [CLS] and [SEP] among them
+MARKERS = 2  # [CLS] and [SEP] around every window
 ERROR_ONLY = 3  # onnxruntime's log severity: errors and fatal
 
 
@@ -43,6 +47,10 @@ class ReadingError(ValueError):
 
 class UnknownReader(ReadingError):
     pass
+
+
+class PictureError(ValueError):
+    """Not a picture Pillow can decode."""
 
 
 class Busy(RuntimeError):
@@ -73,6 +81,8 @@ class OnnxModel:
         self._output = self._session.get_outputs()[0].name
 
     def run(self, feeds: dict[str, NDArray[Any]]) -> NDArray[np.float32]:
+        import numpy as np
+
         return np.asarray(self._session.run([self._output], feeds)[0], np.float32)
 
 
@@ -103,8 +113,8 @@ class Settings:
             window_tokens=int(table.get("window_tokens", Settings.window_tokens)),
             overlap_tokens=int(table.get("overlap_tokens", Settings.overlap_tokens)),
         )
-        if not 0 < settings.window_tokens <= MODEL_TOKENS - ner.MARKERS:
-            raise ReadingError(f"[reading] window_tokens: 1 to {MODEL_TOKENS - ner.MARKERS}")
+        if not 0 < settings.window_tokens <= MODEL_TOKENS - MARKERS:
+            raise ReadingError(f"[reading] window_tokens: 1 to {MODEL_TOKENS - MARKERS}")
         if not 0 <= settings.overlap_tokens < settings.window_tokens:
             raise ReadingError("[reading] overlap_tokens: at least 0, below window_tokens")
         return settings
@@ -178,6 +188,8 @@ class Readers:
         return list(self._held)
 
     def _load(self, name: Name, model: ModelFiles) -> _Ocr | _Ner:
+        from . import ner, ocr  # the reading extra: an ImportError here is the 503 routes give
+
         threads = self.settings.threads
         if name is Name.OCR:
             chars = ocr.alphabet(model.path(ALPHABET))
@@ -228,6 +240,8 @@ class Readers:
             )
 
     async def read(self, picture: bytes) -> ocr.Read:
+        from . import ocr
+
         held, loaded = await self._use(Name.OCR)
         try:
             assert isinstance(loaded, _Ocr)
@@ -245,6 +259,10 @@ class Readers:
 
     async def find(self, text: str, skip: list[tuple[int, int]]) -> ner.Found:
         held, loaded = await self._use(Name.NER)
+        import numpy as np
+
+        from . import ner
+
         try:
             assert isinstance(loaded, _Ner)
             model = loaded.encoder
