@@ -57,3 +57,6 @@
 26.12.23 · impact: high · effort: 1d
 - 🔁 Saved conversations answer matched prefixes without a model call, or draft speculatively:
   first check llama.cpp's n-gram lookup cache in b12977's llama-server
+
+26.12.23 · impact: med · effort: 1h
+- 🔐 Speech files pass `asr/models.py` `_whole()` on size alone; check sha256 like `hub.py` does
