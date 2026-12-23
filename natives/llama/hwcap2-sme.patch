@@ -1,0 +1,22 @@
+diff --git a/ggml/src/ggml-feats.h b/ggml/src/ggml-feats.h
+index c45e4ad..32f4211 100644
+--- a/ggml/src/ggml-feats.h
++++ b/ggml/src/ggml-feats.h
+@@ -106,7 +106,16 @@ static inline ggml_feats_arch64_runtime_t ggml_feats_get_arch64_runtime(void) {
+ 
+ #if defined(__linux__)
+     const unsigned long hwcap  = getauxval(AT_HWCAP);
+-    const unsigned long hwcap2 = getauxval(AT_HWCAP2);
++    unsigned long hwcap2 = getauxval(AT_HWCAP2);
++    // musl masks SME in the in-memory auxv only; /proc/self/auxv keeps the kernel's bits.
++    {
++        unsigned long kv[2];
++        FILE * f = fopen("/proc/self/auxv", "rb");
++        while (f && fread(kv, sizeof kv[0], 2, f) == 2) {
++            if (kv[0] == AT_HWCAP2) { hwcap2 |= kv[1]; }
++        }
++        if (f) { fclose(f); }
++    }
+ 
+     runtime_feat.has_dotprod = !!(hwcap & HWCAP_ASIMDDP);
+     runtime_feat.has_fp16    = !!(hwcap & HWCAP_FPHP) && !!(hwcap & HWCAP_ASIMDHP);;
