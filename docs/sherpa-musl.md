@@ -43,6 +43,12 @@ sources by full commit (a tag that moved fails the build), the Python build tool
 from `SOURCE_DATE_EPOCH`, the sherpa-onnx commit's time; `-ffile-prefix-map` keeps build paths out
 of the binary. Two builds matching byte for byte: not yet checked.
 
+re2 is built by name: onnxruntime fetches it outside its default build, and a static build links
+nothing that pulls it in, so `libre2.a` never existed while the regex ops call it. The link allows
+undefined symbols, so v0.1.0's wheel built, passed auditwheel and failed at import on the S26
+(`re2::RE2::RE2` not found). The build now makes the `re2` target, then imports the wheel in the
+same Alpine image and stops if that fails.
+
 It began as a public repository of its own, built twice on GitHub's arm64 runners and attested.
 local-llm is public now, so the same runners build it for each release, cached by its pins.
 

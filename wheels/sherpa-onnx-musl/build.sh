@@ -43,6 +43,9 @@ phase onnxruntime
     --build_dir "$WORK/ort/build" \
     --cmake_extra_defines onnxruntime_BUILD_UNIT_TESTS=OFF CMAKE_POSITION_INDEPENDENT_CODE=ON \
     "CMAKE_C_FLAGS=$MAP" "CMAKE_CXX_FLAGS=$MAP" CMAKE_C_COMPILER_LAUNCHER=ccache
+# A static build links nothing, so re2 (FetchContent, outside the default build) is never built,
+# yet the regex ops call it: the wheel shipped with re2 undefined (v0.1.0) and failed at import.
+cmake --build "$WORK/ort/build/Release" --target re2 --parallel "$JOBS"
 # One archive of every static library the build made, test frameworks left out: sherpa-onnx's
 # CMake takes a libonnxruntime.a from SHERPA_ONNXRUNTIME_LIB_DIR when no .so is there.
 phase archive
@@ -79,6 +82,11 @@ python3 -m venv "$WORK/venv"
 phase auditwheel
 "$WORK/venv/bin/auditwheel" repair --plat musllinux_1_2_aarch64 -w "$OUT" "$WORK/raw/"*.whl
 "$WORK/venv/bin/auditwheel" show "$OUT/"*.whl
+# The link allows undefined symbols, so only loading the extension proves the archive is whole.
+phase import
+python3 -m venv "$WORK/try"
+"$WORK/try/bin/pip" install -q --no-deps --no-index "$OUT/"*.whl
+(cd / && "$WORK/try/bin/python" -c "import sherpa_onnx; print('import sherpa_onnx', sherpa_onnx.__file__)")
 ccache --show-stats | grep -E 'Hits|Misses' || true
 phase done
 cd "$OUT" && sha256sum ./*.whl | tee SHA256SUMS

@@ -80,6 +80,8 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
   executables, the musl site with our sherpa-onnx wheel (it and llama-server cached by their pins),
   the source and `SHA256SUMS` (`release.sh`, `docs/releases.md`). `--server PATH` names the
   llama-server to run.
+- v0.1.1 builds the wheel's re2, which v0.1.0 left undefined so sherpa-onnx failed at import on the
+  phone; the wheel build now imports it before it ships.
 - Not yet: the relay needs a live kubectl login; a first release run and coderote's download of it;
   the static wheel checked on the emulator (the build against Alpine's shared onnxruntime passed
   there).
