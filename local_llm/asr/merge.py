@@ -118,14 +118,31 @@ def variant(words: tuple[Word, ...]) -> str:
     return " ".join(w.text for w in words) if words else NOTHING
 
 
-def notation(engines: list[list[Word]]) -> str:
-    """The merged text; the first engine sets the agreed words' spelling."""
+def settled(variants: tuple[tuple[Word, ...], ...], agree: int) -> tuple[Word, ...] | None:
+    """A dispute's variant that at least `agree` engines wrote alike, by key, spelled by the first
+    of them; None below 2, below that count, or on a tie."""
+    if agree < 2:
+        return None
+    alike: dict[tuple[str, ...], list[tuple[Word, ...]]] = {}
+    for words in variants:
+        alike.setdefault(tuple(key(w.text) for w in words), []).append(words)
+    sizes = sorted((len(group) for group in alike.values()), reverse=True)
+    if sizes[0] < agree or (len(sizes) > 1 and sizes[1] == sizes[0]):
+        return None
+    return max(alike.values(), key=len)[0]
+
+
+def notation(engines: list[list[Word]], agree: int = 0) -> str:
+    """The merged text; the first engine sets the agreed words' spelling. With `agree`, a dispute
+    that many engines settle alike is their words, without the others'."""
     if not engines:
         return ""
     parts = []
     for run in runs(engines):
         if run.agreed:
             parts.append(run.variants[0][0].text)
+        elif (words := settled(run.variants, agree)) is not None:
+            parts += [w.text for w in words]
         else:
             parts.append(OPEN + "|".join(variant(v) for v in run.variants) + CLOSE)
     return " ".join(parts)
@@ -143,13 +160,19 @@ def lead(words: list[Word], skip: frozenset[str]) -> list[Word]:
 class Together:
     """One utterance on several recognisers, each taking every frame at once; engines that give
     text only are added with `add` before the end. Until the end the text is the first's. Words
-    in `skip` are cut from the start of every engine's final text before the merge."""
+    in `skip` are cut from the start of every engine's final text before the merge; a dispute
+    `agree` engines settle alike is settled (`notation`)."""
 
     def __init__(
-        self, names: list[str], utterances: list[Utterance], skip: tuple[str, ...] = ()
+        self,
+        names: list[str],
+        utterances: list[Utterance],
+        skip: tuple[str, ...] = (),
+        agree: int = 0,
     ) -> None:
         self._names, self._utterances = names, utterances
         self._skip = frozenset(key(word) for word in skip)
+        self._agree = agree
         if len(utterances) > 1:
             self._worded()
         self._texts: dict[str, str] = {}
@@ -187,7 +210,7 @@ class Together:
                 return finals[0]
             return " ".join(w.text for w in lead(text_words(finals[0]), self._skip))
         merged = [w or [] for w in heard] + [text_words(t) for t in self._texts.values()]
-        return notation([lead(words, self._skip) for words in merged])
+        return notation([lead(words, self._skip) for words in merged], self._agree)
 
     def close(self) -> None:
         self._pool.shutdown(wait=True)

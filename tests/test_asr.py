@@ -489,6 +489,24 @@ def test_a_spelled_number_agrees_with_its_digits() -> None:
     assert notation([said("пять пять"), said("5 5")]) == "пять пять"
 
 
+def test_a_dispute_that_enough_engines_settle_alike_is_their_words() -> None:
+    def said(text: str) -> list[Word]:
+        return [Word(w, i, i + 1, -0.1) for i, w in enumerate(text.split())]
+
+    gigaam, tinyasr = said("выключи свет в офисе"), said("выпивший свет в офисе")
+    yandex = text_words("Выключи свет в офисе")
+    assert notation([gigaam, tinyasr, yandex]) == "<выключи|выпивший|Выключи> свет в офисе"
+    assert notation([gigaam, tinyasr, yandex], agree=2) == "выключи свет в офисе"
+    assert notation([gigaam, tinyasr, yandex], agree=3) == "<выключи|выпивший|Выключи> свет в офисе"
+    # Two engines that heard nothing there settle it as nothing.
+    late = text_words("выключи свет в офисе сейчас")
+    assert notation([gigaam, gigaam, late], agree=2) == "выключи свет в офисе"
+    # A tie stays a dispute; so do two engines, which can only tie or agree.
+    four = [said("свет"), said("свет"), said("цвет"), said("цвет")]
+    assert notation(four, agree=2) == "<свет|свет|цвет|цвет>"
+    assert notation([said("свет"), said("цвет")], agree=2) == "<свет|цвет>"
+
+
 def test_a_wake_word_is_cut_from_every_engine_before_the_merge(tmp_path: Path) -> None:
     def said(text: str) -> list[Word]:
         return [Word(w, i, i + 1, -0.1) for i, w in enumerate(text.split())]
@@ -508,6 +526,14 @@ def test_a_wake_word_is_cut_from_every_engine_before_the_merge(tmp_path: Path) -
             # Merged without it; each engine's own text stays as heard.
             assert done["text"] == "<выключи|выпивший|Выключи> свет"
             assert done["engines"]["a"]["text"] == "Алиса, выключи свет"
+        with c.websocket_connect(
+            "/v1/audio/stream?recogniser=a&recogniser=b&skip=Алиса&agree=2"
+        ) as ws:
+            ws.send_text(json.dumps({"engine": "yandex", "text": "Выключи свет"}))
+            ws.send_text("finish")
+            done = ws.receive_json()
+            assert done["text"] == "выключи свет"
+            assert done["engines"]["b"]["text"] == "алиса выпивший свет"
         with c.websocket_connect("/v1/audio/stream?recogniser=a&skip=алиса") as ws:
             ws.send_text("finish")
             assert ws.receive_json()["text"] == "выключи свет"
