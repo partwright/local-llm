@@ -9,7 +9,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 REPO=partwright/local-llm
 ASSETS=(llama-server-aarch64-musl tinyasr-pipe-aarch64-musl site-cp314-musllinux-aarch64.tar.gz
-    local-llm-src.tar.gz LocalLLM-macos-arm64.tar.gz)
+    site-reading-cp314-musllinux-aarch64.tar.gz local-llm-src.tar.gz LocalLLM-macos-arm64.tar.gz)
 
 dry=""
 [ "${1:-}" = "--dry-run" ] && { dry=1; shift; }
@@ -47,7 +47,7 @@ LAB_DIST=$out/mac ./dist.sh --public
 # COPYFILE_DISABLE: no AppleDouble ._ files; tar keeps the dylibs' symlinks
 COPYFILE_DISABLE=1 tar -C "$out/mac" -czf "$out/LocalLLM-macos-arm64.tar.gz" LocalLLM.app
 rm -rf "$out/mac"
-# One SHA256SUMS over all five, "<sha>  <name>" as coderote and ship.sh read it.
+# One SHA256SUMS over all six, "<sha>  <name>" as coderote and ship.sh read it.
 (cd "$out" && shasum -a 256 "${ASSETS[@]}" >SHA256SUMS)
 echo "publish: built $tag in $(((SECONDS - start) / 60)) min $(((SECONDS - start) % 60)) s"
 (cd "$out" && ls -l "${ASSETS[@]}" SHA256SUMS && cat SHA256SUMS)

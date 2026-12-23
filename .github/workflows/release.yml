@@ -59,23 +59,24 @@ jobs:
           rustup toolchain install "$RUST_VERSION" --profile minimal --target aarch64-unknown-linux-musl
           rustup default "$RUST_VERSION"
 
-      # The wheel takes about an hour; it changes only with its pins and build script.
+      # The wheel takes about an hour; it changes only with its pins and build script. "stamped": the
+      # caches carry release.sh's inputs.sha256, which a cache saved before it lacks.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.SHERPA_WHEELS }}
-          key: sherpa-onnx-musl-${{ hashFiles('wheels/sherpa-onnx-musl/pins.env', 'wheels/sherpa-onnx-musl/build.sh', 'wheels/sherpa-onnx-musl/build-requirements.txt') }}
+          key: sherpa-onnx-musl-stamped-${{ hashFiles('wheels/sherpa-onnx-musl/pins.env', 'wheels/sherpa-onnx-musl/build.sh', 'wheels/sherpa-onnx-musl/build-requirements.txt') }}
 
       # onnxruntime's own wheel, from the sherpa wheel's onnxruntime pins: most of an hour too.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.ORT_WHEELS }}
-          key: onnxruntime-musl-${{ hashFiles('wheels/sherpa-onnx-musl/pins.env', 'wheels/onnxruntime-musl/build.sh', 'wheels/onnxruntime-musl/build-requirements.txt') }}
+          key: onnxruntime-musl-stamped-${{ hashFiles('wheels/sherpa-onnx-musl/pins.env', 'wheels/onnxruntime-musl/build.sh', 'wheels/onnxruntime-musl/build-requirements.txt') }}
 
       # llama-server takes minutes; it changes only with its pins, patch, build scripts and image.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.LLAMA_CACHE }}
-          key: llama-server-musl-${{ hashFiles('natives/llama/**', 'wheels/sherpa-onnx-musl/pins.env') }}
+          key: llama-server-musl-stamped-${{ hashFiles('natives/llama/**', 'wheels/sherpa-onnx-musl/pins.env') }}
 
       # tinyasr-pipe's crates and target: a source change recompiles only tinyasr itself.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
