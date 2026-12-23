@@ -91,6 +91,9 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
 - v0.1.4 ships the flat stream replies to the phone.
 - v0.1.5 is the first tag to restore CI's caches: they now live on master, which builds when a
   cached input moves; every earlier tag rebuilt everything under its own ref.
+- v0.1.6 serves OCR (`POST /v1/ocr`) and NER (`POST /v1/ner`) for anketa on our own musl
+  onnxruntime 1.28.2 wheel, shipped in the additive `site-reading` asset; built on the Mac and
+  published with `publish.sh`.
 - The release also carries the Mac's LocalLLM.app (`LocalLLM-macos-arm64.tar.gz`, by
   `dist.sh --public`), and one `SHA256SUMS` over all five assets. `ship.sh` deploys that release,
   checked by hash, with the owner's context rendered in by the new `context.sh`; `ship.sh --local`
