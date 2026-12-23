@@ -27,8 +27,9 @@ agent comes back: 7.5k tokens restore in 0.08 s against 13 s of prefill on an M2
 ## Get it
 
 Each `v<version>` [release](https://github.com/partwright/local-llm/releases) carries the phone's
-build: a static aarch64 musl llama-server and tinyasr-pipe, the Python site and the source, checked
-by `SHA256SUMS` ([releases](docs/releases.md)). The Mac app builds with `dist.sh` on an arm64 Mac.
+build (a static aarch64 musl llama-server and tinyasr-pipe, the Python site and the source) and the
+Mac's self-contained `LocalLLM.app` for arm64, all checked by `SHA256SUMS`
+([releases](docs/releases.md)). `dist.sh` builds the app on an arm64 Mac.
 
 ## More
 
