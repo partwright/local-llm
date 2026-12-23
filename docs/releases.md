@@ -20,10 +20,10 @@ A tag `v<version>`, equal to `pyproject.toml`'s version, publishes a release wit
 | `SHA256SUMS`                          | over the five above, `<sha256>  <name>` per line                        |
 
 The first four names are coderote's contract: renaming one breaks its download. coderote runs the
-sysroot's `python3` with `PYTHONPATH=<src>:<site>` and `python -m local_llm --platform android
---server <its llama-server>`. The bundled rules keep their `{{user_context}}` placeholders: the
-owner's context lives outside the repository, so a public asset cannot carry it; `ship.sh` renders
-it into the Mac app with `context.sh` before the rsync ([deploy](README.md#deploy)).
+sysroot's `python3` with `PYTHONPATH=<src>:<site>` and `python -m local_llm --platform
+android --server <its llama-server>`. The bundled rules keep their `{{user_context}}` placeholders:
+the owner's context lives outside the repository, so a public asset cannot carry it; `ship.sh`
+renders it into the Mac app with `context.sh` before the rsync ([deploy](README.md#deploy)).
 
 ## How
 
@@ -41,8 +41,11 @@ five assets and publishes them together. A manual run only uploads each job's as
   neither skips the build.
 - **tinyasr-pipe**: rustup's `rust-lld` and the musl target, no C toolchain; CI installs the phone's
   Rust version (`RUST_VERSION`). 29 s on the S26.
-- **sherpa-onnx**: `wheel.sh` in Docker, about an hour, so CI caches the wheel under the hash of its
-  `pins.env`, `build.sh` and `build-requirements.txt`; a pin move rebuilds it.
+- **sherpa-onnx**: `wheel.sh` in Docker, 30 minutes on the runner (v0.1.1: onnxruntime 22, the
+  extension 8), so CI caches the wheel under the hash of its `pins.env`, `build.sh` and
+  `build-requirements.txt`; a pin move rebuilds it. ccache lives in a host folder
+  (`CCACHE_HOST_DIR`) that the Actions cache saves after every run, a failed one too: a fix after a
+  failed wheel recompiles from hits instead of building onnxruntime again.
 - **site**: `uv export` by hash, then `uv pip install --target --python-platform
   aarch64-unknown-linux-musl --only-binary :all:`, so wheels are picked for the phone, not the
   runner; PyPI's `sherpa-onnx` and `sherpa-onnx-core` are left out for our wheel. Scripts (`bin/`)

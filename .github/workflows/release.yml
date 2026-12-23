@@ -26,6 +26,8 @@ jobs:
       UV_VERSION: "0.11.19"
       SHERPA_WHEELS: ${{ github.workspace }}/.cache/release/sherpa
       LLAMA_CACHE: ${{ github.workspace }}/.cache/release/llama
+      # The wheel build's compiler cache, kept across runs, failed ones too (wheel.sh mounts it).
+      CCACHE_HOST_DIR: ${{ github.workspace }}/.cache/release/ccache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -61,8 +63,33 @@ jobs:
           path: ${{ env.LLAMA_CACHE }}
           key: llama-server-musl-${{ hashFiles('natives/llama/**', 'wheels/sherpa-onnx-musl/pins.env') }}
 
+      # A failed wheel saves no wheel, but its compiles stay: onnxruntime is most of the hour, and
+      # a fix after it fails rebuilds from hits. Saved under the run, restored from the newest.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CCACHE_HOST_DIR }}
+          key: sherpa-ccache-${{ hashFiles('wheels/sherpa-onnx-musl/pins.env') }}-${{ github.run_id }}
+          restore-keys: |
+            sherpa-ccache-${{ hashFiles('wheels/sherpa-onnx-musl/pins.env') }}-
+            sherpa-ccache-
+
       - name: Build
         run: ./release.sh dist/release
+
+      # The container writes as root: readable for the save, even after a failed build.
+      - name: Compiler cache readable
+        if: always()
+        run: |
+          mkdir -p "$CCACHE_HOST_DIR"
+          sudo chmod -R a+rwX "$CCACHE_HOST_DIR"
+
+      # A cache that failed to save costs the next run time, never this release.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: always()
+        continue-on-error: true
+        with:
+          path: ${{ env.CCACHE_HOST_DIR }}
+          key: sherpa-ccache-${{ hashFiles('wheels/sherpa-onnx-musl/pins.env') }}-${{ github.run_id }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

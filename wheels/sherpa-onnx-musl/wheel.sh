@@ -13,8 +13,11 @@ mkdir -p "$OUT"
 command -v docker >/dev/null && docker info >/dev/null 2>&1 || { echo "wheel: Docker not running"; exit 77; }
 # shellcheck source=pins.env
 source pins.env
+# ccache: a named volume here, a host folder in CI, where the Actions cache keeps it across runs.
+ccache=${CCACHE_HOST_DIR:-sherpa-onnx-musl-ccache}
+[[ "$ccache" == /* ]] && mkdir -p "$ccache"
 rm -f "$OUT"/*.whl "$OUT"/SHA256SUMS
 docker run --rm --platform linux/arm64 -e OUT=/out -e JOBS="${JOBS:-}" \
-    -v "$(pwd -P):/src:ro" -v "$OUT:/out" -v sherpa-onnx-musl-ccache:/ccache "$ALPINE_IMAGE" sh /src/build.sh
+    -v "$(pwd -P):/src:ro" -v "$OUT:/out" -v "$ccache:/ccache" "$ALPINE_IMAGE" sh /src/build.sh
 echo "built:"
 find "$OUT" -type f | sed "s|^$OUT|  dist/local-llm/sherpa-onnx-musl|"
