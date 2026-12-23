@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 uv sync --quiet
-bash -n probes/bench/models.sh conformance/run.sh tinyasr-pipe/build.sh release.sh dist.sh context.sh ship.sh \
+bash -n probes/bench/models.sh conformance/run.sh tinyasr-pipe/build.sh release.sh publish.sh dist.sh context.sh ship.sh \
   natives/llama/*.sh tools/llama-mac-bump.sh
 # shellcheck source=natives/llama/pins.env
 (source natives/llama/pins.env && [[ "$LLAMA_COMMIT" =~ ^[0-9a-f]{40}$ && "$LLAMA_SHA256" =~ ^[0-9a-f]{64}$ ]]) ||
