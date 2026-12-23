@@ -68,3 +68,7 @@
 26.12.23 · impact: high · effort: 4h
 - ⏱️ Speech latency log per utterance: load, first word, final, queue and memory, in the state's
   `logs/`; the phone's slow 04:5x dictation left no trace
+
+26.12.23 · impact: high · effort: 4h
+- 🐌 Stream lag past ~500 chars: wordfix reruns on the whole text every 0.1 s frame; coalesce queued
+  frames, fix only a live tail sized from measured cost
