@@ -11,8 +11,8 @@
   here) takes the place of the Desktop sections it contradicts or of dropped ones: tone, asking,
   verification, evidence, calculation, Markdown by default (Office formats only when named), and the
   web tools (webshot's shot first: a page as an image costs far fewer tokens than its DOM text), and
-  the owner's `{{user_context?}}`, which `dist.sh` fills from the lab's private config through
-  `tools/render_context.py`, so the serving Mac never holds the context file.
+  the owner's `{{user_context?}}`, which `context.sh` fills from the lab's private config through
+  `tools/render_context.py` after the build, so the serving Mac never holds the context file.
 - **`[[edit]]` rewrites what no section holds alone, by regex.** The "You are powered by" line
   naming the configured Claude model sits between sections, and one wrong sentence inside a long
   section is not worth replacing it whole. A pattern rather than a copy, because the model name and

@@ -1,7 +1,15 @@
 #!/usr/bin/env bash
 # The build: LocalLLM.app holding Python, the locked dependencies, the proxy and a pinned
 # llama-server, so a Mac needs nothing but Tailscale; and the docs. Built for arm64 macOS only.
+#   dist.sh             a dev build, the owner's context rendered in by context.sh
+#   dist.sh --public    the release's build (CI): the rules keep their placeholders
 set -euo pipefail
+public=""
+case "${1:-}" in
+  --public) public=1 ;;
+  "") ;;
+  *) echo "usage: dist.sh [--public]"; exit 2 ;;
+esac
 cd "$(dirname "$0")"
 OUT="${LAB_DIST:-$(git rev-parse --show-toplevel)/dist/$(basename "$PWD")}"
 mkdir -p "$OUT"
@@ -48,10 +56,6 @@ rsync -a --exclude __pycache__ local_llm "$res/app/"
 # tinyasr's helper, which mac.toml's tinyasr recogniser runs as bin/tinyasr-pipe
 tinyasr-pipe/build.sh
 mkdir -p "$res/app/bin" && install -m 755 bin/tinyasr-pipe "$res/app/bin/"
-# the owner's context lives in the lab's private config, so it is filled in here, not shipped
-lab=$(git -C .. rev-parse --show-toplevel)
-PYTHONPATH="$res/app" "$res/python/bin/python3" tools/render_context.py \
-  "$lab/tools/user-context" "$res/app/local_llm/prompt_rules"
 cp config.toml "$res/app/"
 cp -R platforms "$res/app/"
 cp install.sh "$res/"
@@ -86,6 +90,9 @@ export PYTHONPATH="$res/app:$res/app/site" PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSE
 exec "$res/python/bin/python3" -m local_llm "$@"
 EOF
 chmod +x "$app/Contents/MacOS/local-llm"
+
+# the owner's context lives in the lab's private config, so it is filled in last, never shipped
+[ -n "$public" ] || ./context.sh "$app"
 
 cp -R docs "$OUT/docs"
 echo "local-llm: $(du -sh "$app" | cut -f1) LocalLLM.app ($commit, llama.cpp $LLAMA_BUILD) and docs/ in $OUT"
