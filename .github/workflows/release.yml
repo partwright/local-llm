@@ -190,9 +190,11 @@ jobs:
           path: dist/mac-release/
           if-no-files-found: error
 
+  # The phone's five publish as soon as build is done: macOS runners queue for long, and once
+  # cancelled a run took the phone's release down with it. The Mac app joins the release after.
   publish:
     if: github.ref_type == 'tag'
-    needs: [build, mac]
+    needs: [build]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -202,11 +204,11 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          name: release-${{ github.sha }}
           path: dist/release
-          merge-multiple: true
 
-      # One SHA256SUMS over all six, "<sha>  <name>" as coderote and ship.sh read it; it replaces
-      # the phone job's, which covers only its own. The notes are the CHANGELOG's `- v<version>` entry.
+      # One SHA256SUMS, "<sha>  <name>" as coderote and ship.sh read it; it replaces the build
+      # job's. The notes are the CHANGELOG's `- v<version>` entry.
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -215,8 +217,33 @@ jobs:
           printf '\nAssets checked by SHA256SUMS ([docs/releases.md](docs/releases.md)).\n' >>dist/release/notes.md
           cd dist/release
           assets=(llama-server-aarch64-musl tinyasr-pipe-aarch64-musl site-cp314-musllinux-aarch64.tar.gz
-            site-reading-cp314-musllinux-aarch64.tar.gz local-llm-src.tar.gz LocalLLM-macos-arm64.tar.gz)
+            site-reading-cp314-musllinux-aarch64.tar.gz local-llm-src.tar.gz)
           sha256sum "${assets[@]}" >SHA256SUMS
           cat SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" \
             --notes-file notes.md "${assets[@]}" SHA256SUMS
+
+  # LocalLLM.app and its line in SHA256SUMS, whenever the macOS runner gets to it.
+  publish-mac:
+    if: github.ref_type == 'tag'
+    needs: [publish, mac]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mac-${{ github.sha }}
+          path: dist/release
+
+      - name: Add to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist/release
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS
+          sha256sum LocalLLM-macos-arm64.tar.gz >>SHA256SUMS
+          cat SHA256SUMS
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber \
+            LocalLLM-macos-arm64.tar.gz SHA256SUMS

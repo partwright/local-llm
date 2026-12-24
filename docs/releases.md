@@ -38,10 +38,14 @@ annotated tag with master in one atomic push. `--dry-run` stops after the checks
 
 The tag, and only the tag, runs [`release.yml`](../.github/workflows/release.yml): `build` on
 `ubuntu-24.04-arm` (`ARM64_RUNNER` names another) checks the tag against `pyproject.toml` and runs
-`release.sh`; `mac` on `macos-15` (`MACOS_ARM64_RUNNER`) runs `dist.sh --public`; `publish` writes
-one `SHA256SUMS` over the six and `gh release create --verify-tag` with that CHANGELOG entry as
-notes. Pushes to master build nothing, so master takes any number of commits between releases; a
-manual run builds the assets as artifacts and publishes nothing.
+`release.sh`; `publish` then creates the release (`gh release create --verify-tag`, that CHANGELOG
+entry as notes) with the phone's five and their `SHA256SUMS`, without waiting for `mac`: macOS
+runners queue for long, and v0.1.6's run was cancelled waiting. `mac` on `macos-15`
+(`MACOS_ARM64_RUNNER`) runs `dist.sh --public`, and `publish-mac` adds `LocalLLM-macos-arm64.tar.gz`
+and its `SHA256SUMS` line to the release when it is done. coderote can pin a release as soon as
+`publish` finishes; `ship.sh` needs the Mac's line. Pushes to master build nothing, so master takes
+any number of commits between releases; a manual run builds the assets as artifacts and publishes
+nothing.
 
 To release: commit to master as usual, bump `pyproject.toml` and add the `- v<version>` entry in the
 last commit, then `publish.sh <version>`. One tag, one run, one release. Never tag by hand while a
