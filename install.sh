@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs from LocalLLM.app/Contents/Resources (dist.sh puts it there; ship.sh calls it on the host).
-# Makes this Mac serve the proxy all the time and to the tailnet only:
+# Makes this Mac serve the proxy all the time, and to the tailnet only when Tailscale.app is
+# installed (steps 2 and 3 are skipped without it):
 #   1. a LaunchAgent runs the app at login and restarts it if it dies; the proxy loads the
 #      weights on demand and drops them after idle_unload_minutes. The app is its own name and
 #      identity in System Settings > Login Items, which shows a bare unsigned binary as "python";
@@ -74,6 +75,8 @@ cat > "$agents/$proxy_label.plist" <<EOF
 </dict>
 </plist>
 EOF
+# Tailscale is optional: without it the proxy serves this Mac only.
+if [ -d "$ts_app" ]; then
 cat > "$agents/$ts_label.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -88,9 +91,12 @@ cat > "$agents/$ts_label.plist" <<EOF
 </dict>
 </plist>
 EOF
+fi
 unload
 launchctl bootstrap "$domain" "$agents/$proxy_label.plist"
-launchctl bootstrap "$domain" "$agents/$ts_label.plist"
-tailscale serve --bg --https=443 "http://127.0.0.1:$port" >/dev/null
+if [ -d "$ts_app" ]; then
+  launchctl bootstrap "$domain" "$agents/$ts_label.plist"
+  tailscale serve --bg --https=443 "http://127.0.0.1:$port" >/dev/null
+fi
 curl -fsS --retry 20 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$port/health" >/dev/null
 echo "LocalLLM $(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Contents/Info.plist") healthy on :$port; token for remote callers: $state/token"

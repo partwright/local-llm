@@ -1,45 +1,54 @@
 # local-llm
 
-Open-weight models under llama.cpp on a Mac or an Android phone, shared by many coding agents at
-once, each returning conversation restored from disk instead of read again.
+Local models, offline, behind one server on a Mac or an Android phone: one LLM shared by several
+coding agents at once, dictation, and the text in a picture.
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/chat.dark.svg"> <img
+    src="docs/readme/chat.light.svg" height="300" alt="chat: an agent's turn reaches app.py,
+    slots.py finds its conversation and a free slot, turns.py has llama-server restore the
+    conversation's slot file from SSD and save the state back">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/dictation.dark.svg"> <img
+    src="docs/readme/dictation.light.svg" height="300" alt="dictation: coderote's microphone streams
+    audio to asr/merge.py, which feeds offline engines and merges their texts, wordfix.py applies
+    the owner's spelling and the text returns to the preview line">
+  </picture>
+</p>
 
 ## Why
 
-An agent sends its whole context every turn and spends most of its time in tools. On a laptop or a
-phone the prefill is the cost: a slot per agent wastes memory, a fresh slot per turn re-reads 100k
-tokens. local-llm keeps a few slots, saves each conversation's state to SSD and restores it when the
-agent comes back: 7.5k tokens restore in 0.08 s against 13 s of prefill on an M2 Max
-([design](docs/design.md)).
+Two agents on one laptop, each sending its whole 100k-token context every turn and spending most of
+its time in tools: a slot per agent wastes the memory, a fresh slot per turn re-reads everything,
+and under Ollama every trial timed out on that. local-llm keeps two slots, parks each conversation's
+state on SSD and restores it when the agent returns: 7.5k tokens come back in 0.08 s against 13 s of
+prefill on an M2 Max ([design](docs/design.md)). The same code runs on a Galaxy S26 on its CPU,
+where it also serves the phone's local dictation (GigaAM on sherpa-onnx, and tinyasr, several
+recognisers merged into one text) and reads pictures and names on small ONNX models ([the
+phone](docs/design-phone.md), [speech](docs/speech.md)). Huge respect to
+[llama.cpp](https://github.com/ggml-org/llama.cpp), which does the hard part and made the rest
+possible, and to [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx).
 
-## What it does
+## Use
 
-- One server for OpenAI Chat, OpenAI Responses and Anthropic Messages: Claude Code, OpenCode and
-  other agent clients point at it unchanged.
-- Models load on the first request and unload when idle; adding one checks weights and KV cache
-  against the host's memory before the download.
-- A new conversation starts from a saved prefix of the system prompt and tools, cut at an exact
-  chat-template boundary.
-- Speech: GigaAM and tinyasr stream over a WebSocket, several engines merged into one text with the
-  words they dispute marked, word times and probabilities per recogniser.
-- One codebase for both hosts: the Mac on Metal, the phone on its CPU with KleidiAI's SME kernels;
-  the platform is a config overlay, not a branch ([the phone](docs/design-phone.md)).
+Needs arm64 macOS; Tailscale.app only to share it with your other devices. The phone build serves a
+private Android app. Take `LocalLLM-macos-arm64.tar.gz` from a
+[release](https://github.com/partwright/local-llm/releases), then:
 
-## Get it
+```
+tar -xzf LocalLLM-macos-arm64.tar.gz -C ~/Applications
+~/Applications/LocalLLM.app/Contents/Resources/install.sh
+# a model: repo, revision, file (docs/README.md#run)
+curl -X POST localhost:11434/admin/models \
+  -H 'Content-Type: application/json' \
+  -d @model.json
+ANTHROPIC_BASE_URL=http://localhost:11434/claude claude
+```
 
-Each `v<version>` [release](https://github.com/partwright/local-llm/releases) carries the phone's
-build (a static aarch64 musl llama-server and tinyasr-pipe, the Python site and the source) and the
-Mac's self-contained `LocalLLM.app` for arm64, all checked by `SHA256SUMS`
-([releases](docs/releases.md)). `dist.sh` builds the app on an arm64 Mac.
+Endpoints, speech, reading, configuration and deploy: [docs/README.md](docs/README.md).
 
-## More
+## Contact
 
-- [Setup, endpoints and configuration](docs/README.md)
-- [Design: slots, prefixes, seams](docs/design.md)
-- [Speech recognition and the merge](docs/speech.md)
-- [Changelog](CHANGELOG.md)
-
-## License
-
-MIT ([LICENSE](LICENSE)), except [`tinyasr-pipe/`](tinyasr-pipe), which vendors GPL-3.0 tinyasr and
-is GPL-3.0-or-later ([its LICENSE](tinyasr-pipe/LICENSE)); every tinyasr-pipe in a release is built
-from that source at the release's tag.
+Write me: partwright.reply@proton.me

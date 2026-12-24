@@ -134,8 +134,9 @@ never a checkout: nothing to `uv sync`, no Homebrew llama.cpp to upgrade under t
   must not write into itself; llama.cpp's own macOS release at `b12977`, the build every number here
   was measured on, whose dylibs load through `@loader_path`. Without a bundled server (a checkout
   run), the proxy takes `llama-server` from `PATH`.
-- **The host needs** arm64 macOS, Tailscale.app and ssh login. `install.sh uninstall` removes the
-  agents and the tailnet route, never the state.
+- **The host needs** arm64 macOS and ssh login; Tailscale.app only to reach it from the tailnet,
+  since `install.sh` skips the serve route without it. `install.sh uninstall` removes the agents and
+  the tailnet route, never the state.
 - `CFBundleVersion` names the commit (`-dirty` for uncommitted builds) and the llama.cpp build.
 - The checkout's `tools/render_context.py` (stdlib only) renders the context, so a release ships
   from any host with uv and nothing downloaded runs there.
