@@ -36,19 +36,21 @@ refuses a dirty tree, a branch other than master, a version `pyproject.toml` doe
 that exists here or on GitHub, and a CHANGELOG without a `- v<version> ...` entry; then pushes an
 annotated tag with master in one atomic push. `--dry-run` stops after the checks.
 
-The tag runs [`release.yml`](../.github/workflows/release.yml): `build` on `ubuntu-24.04-arm`
-(`ARM64_RUNNER` names another) checks the tag against `pyproject.toml` and runs `release.sh`; `mac`
-on `macos-15` (`MACOS_ARM64_RUNNER`) runs `dist.sh --public`; `publish` writes one `SHA256SUMS` over
-the six and `gh release create --verify-tag` with that CHANGELOG entry as notes. On master, weekly
-and by hand the same builds only upload artifacts: master runs when `natives/`, `wheels/`,
-`tinyasr-pipe/`, `dist.sh` or the workflow move.
+The tag, and only the tag, runs [`release.yml`](../.github/workflows/release.yml): `build` on
+`ubuntu-24.04-arm` (`ARM64_RUNNER` names another) checks the tag against `pyproject.toml` and runs
+`release.sh`; `mac` on `macos-15` (`MACOS_ARM64_RUNNER`) runs `dist.sh --public`; `publish` writes
+one `SHA256SUMS` over the six and `gh release create --verify-tag` with that CHANGELOG entry as
+notes. Pushes to master build nothing, so master takes any number of commits between releases; a
+manual run builds the assets as artifacts and publishes nothing.
+
+To release: commit to master as usual, bump `pyproject.toml` and add the `- v<version>` entry in the
+last commit, then `publish.sh <version>`. One tag, one run, one release. Never tag by hand while a
+master push is in flight, and never move a published tag: coderote pins the assets' hashes.
 
 A run restores only its own ref's caches and the default branch's ([GitHub's cache
 restrictions](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching)),
-so they live on master, and the weekly run beats the 7-day eviction; a tag restores from there. A
-tag pushed before master's run for a moved pin finishes starts cold: the sherpa wheel took 30
-minutes on the runner, v0.1.3 37.6 min. Push the pin to master, wait for its run, then tag. A
-release that changes only Python reuses every cache.
+and master never runs, so every tag builds cold: the sherpa wheel took 30 minutes on the runner,
+v0.1.3 37.6 min in all.
 
 The caches below are `release.sh`'s: `.cache/release/` here, the Actions cache in CI. Each holds an
 `inputs.sha256` over the files CI keys it by; one that does not match rebuilds, so a pin moved here

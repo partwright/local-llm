@@ -1,25 +1,15 @@
 # The release (docs/releases.md): the phone's natives and site by release.sh on an arm64 runner, the
 # musl parts inside the pinned Alpine image in Docker; the Mac's LocalLLM.app by dist.sh --public on
-# an arm64 macOS runner. A tag v<version> (publish.sh pushes it) publishes all six with one
-# SHA256SUMS; master and a manual run only upload each job's assets as an artifact.
+# an arm64 macOS runner. Only a tag v<version> (publish.sh pushes it) runs it and publishes all six
+# with one SHA256SUMS; master builds nothing. A manual run only uploads each job's assets.
 #
-# A run restores only caches of its own ref and of master: a tag never sees another tag's. So master
-# builds whenever a cached input moves, and weekly against the 7-day eviction, and every tag
-# restores from there.
+# A run restores only caches of its own ref and of master: a tag never sees another tag's, so with
+# no master runs each tag builds cold.
 name: release
 
 on:
   push:
     tags: ["v*"]
-    branches: [master]
-    paths:
-      - natives/**
-      - wheels/**
-      - tinyasr-pipe/**
-      - dist.sh
-      - .github/workflows/release.yml
-  schedule:
-    - cron: "17 3 * * 1"
   workflow_dispatch:
 
 permissions:

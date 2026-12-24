@@ -24,9 +24,8 @@ and its reasons. Public repository, checked out inside the lab.
   coderote; tinyasr is vendored with `tinyasr.patch`, which a pin move reapplies
   ([docs/speech.md](docs/speech.md)).
 - The phone's natives and site, and the Mac's LocalLLM.app, ship as release assets that
-  `release.yml` builds and publishes on a `v<version>` tag, which `publish.sh <version>` checks and
-  pushes; a moved pin goes to master first, so the tag restores warm caches
-  ([docs/releases.md](docs/releases.md)). The phone's asset names are coderote's contract, so a
-  rename is a change in both repositories.
+  `release.yml` builds and publishes only on a `v<version>` tag, which `publish.sh <version>` checks
+  and pushes; master builds nothing ([docs/releases.md](docs/releases.md)). The phone's asset names
+  are coderote's contract, so a rename is a change in both repositories.
 - No employer names, namespaces or credentials in any file: the relay takes its namespace from
   `RELAY_NS`.

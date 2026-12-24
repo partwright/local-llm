@@ -112,11 +112,10 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
   the sherpa wheel's pins (`wheels/onnxruntime-musl/`), shipped with the rest of the `reading` extra
   (numpy moved into it) as `site-reading-cp314-musllinux-aarch64.tar.gz`, 45.5 MB, so the base site
   coderote ships stays 19.8 MB; without it the reading routes answer 503.
-- Releases are published by CI from a `v<version>` tag: `publish.sh <version>` checks the tree, the
-  version and the CHANGELOG's `- v<version>` entry and pushes the tag with master; `release.yml`
-  builds every asset, writes one `SHA256SUMS` and creates the release with that entry as notes. A
-  moved pin goes to master first, whose run warms the caches the tag restores: a cold sherpa wheel
-  takes 30 minutes on the runner. Each cache carries a hash of its inputs and rebuilds when it does
-  not match.
+- Releases are published by CI from a `v<version>` tag, and only from it: `publish.sh <version>`
+  checks the tree, the version and the CHANGELOG's `- v<version>` entry and pushes the tag with
+  master; `release.yml` builds every asset, writes one `SHA256SUMS` and creates the release with
+  that entry as notes. Master builds nothing; each tag builds cold, about 40 minutes. Each cache
+  carries a hash of its inputs and rebuilds when it does not match.
 - Not yet: the relay needs a live kubectl login; coderote's download of a CI-published release; the
   static wheel checked on the emulator (the build against Alpine's shared onnxruntime passed there).
