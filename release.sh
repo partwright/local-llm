@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The phone's release assets into OUT (docs/releases.md): llama-server and tinyasr-pipe static, the
-# musl site and the reading extra's site on top of it, the source, SHA256SUMS. publish.sh and CI run it; it runs wherever the toolchains are.
+# musl site and the reading extra's site on top of it, the source, SHA256SUMS. release.yml runs it; it runs wherever the toolchains are.
 #   SHERPA_WHEELS=DIR  a directory with the musl sherpa-onnx wheel, or empty for wheel.sh to fill
 #   ORT_WHEELS=DIR     a directory with the musl onnxruntime wheel, or empty for its wheel.sh
 #   ORT_CCACHE_HOST_DIR=DIR  that wheel's compiler cache, apart from the sherpa wheel's

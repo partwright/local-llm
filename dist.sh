@@ -2,7 +2,7 @@
 # The build: LocalLLM.app holding Python, the locked dependencies, the proxy and a pinned
 # llama-server, so a Mac needs nothing but Tailscale; and the docs. Built for arm64 macOS only.
 #   dist.sh             a dev build, the owner's context rendered in by context.sh
-#   dist.sh --public    the release's build (publish.sh, CI): the rules keep their placeholders
+#   dist.sh --public    the release's build (release.yml): the rules keep their placeholders
 set -euo pipefail
 public=""
 case "${1:-}" in

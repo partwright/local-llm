@@ -97,6 +97,8 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
 - v0.1.6 serves OCR (`POST /v1/ocr`) and NER (`POST /v1/ner`) for anketa on our own musl
   onnxruntime 1.28.2 wheel, shipped in the additive `site-reading` asset; built on the Mac and
   published with `publish.sh`.
+- v0.1.7 paces GigaAM per stream (`pause`, `draft`) for coderote's live line, and is the first
+  release CI publishes again from its tag, `publish.sh` now only checking and pushing it.
 - The release also carries the Mac's LocalLLM.app (`LocalLLM-macos-arm64.tar.gz`, by
   `dist.sh --public`), and one `SHA256SUMS` over all five assets. `ship.sh` deploys that release,
   checked by hash, with the owner's context rendered in by the new `context.sh`; `ship.sh --local`
@@ -110,12 +112,11 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
   the sherpa wheel's pins (`wheels/onnxruntime-musl/`), shipped with the rest of the `reading` extra
   (numpy moved into it) as `site-reading-cp314-musllinux-aarch64.tar.gz`, 45.5 MB, so the base site
   coderote ships stays 19.8 MB; without it the reading routes answer 503.
-- Releases are built on the owner's Mac and published by `publish.sh <version>`: checks, both builds
-  from `.cache/release/`'s warm caches, one `SHA256SUMS`, the tag pushed with master, `gh release`
-  with the CHANGELOG's `- v<version>` entry as notes; `--dry-run` stops before the tag. CI's cold
-  caches made each new pin a 30-minute wheel; the dry run of 0.1.5 took 5 min 37 s. `release.yml` no
-  longer publishes: it is the clean-room check on master, weekly and by hand. Each local cache
-  carries a hash of its inputs and rebuilds when it does not match.
-- Not yet: the relay needs a live kubectl login; a first `publish.sh` release and coderote's
-  download of it; the static wheel checked on the emulator (the build against Alpine's shared
-  onnxruntime passed there).
+- Releases are published by CI from a `v<version>` tag: `publish.sh <version>` checks the tree, the
+  version and the CHANGELOG's `- v<version>` entry and pushes the tag with master; `release.yml`
+  builds every asset, writes one `SHA256SUMS` and creates the release with that entry as notes. A
+  moved pin goes to master first, whose run warms the caches the tag restores: a cold sherpa wheel
+  takes 30 minutes on the runner. Each cache carries a hash of its inputs and rebuilds when it does
+  not match.
+- Not yet: the relay needs a live kubectl login; coderote's download of a CI-published release; the
+  static wheel checked on the emulator (the build against Alpine's shared onnxruntime passed there).

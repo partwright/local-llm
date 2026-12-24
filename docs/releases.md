@@ -1,4 +1,4 @@
-# Releases: the phone's natives and the Mac's app, built on the Mac
+# Releases: the phone's natives and the Mac's app, built by CI on a tag
 
 coderote runs this server on the phone, which needs three things built for aarch64 musl:
 llama-server, tinyasr-pipe and a Python site with sherpa-onnx and onnxruntime wheels that PyPI lacks
@@ -31,29 +31,24 @@ asset cannot carry it; `ship.sh` renders it into the Mac app with `context.sh` b
 
 ## How
 
-[`publish.sh <version>`](../publish.sh) on the owner's Mac (arm64, Docker running, `gh` logged in)
-builds and publishes: the phone's assets by [`release.sh`](../release.sh), LocalLLM.app by
-`dist.sh --public`, one `SHA256SUMS` over the six, an annotated tag pushed with master in one atomic
-push, then `gh release create --verify-tag` with the CHANGELOG's `- v<version> ...` entry as notes.
-It refuses a dirty tree, a branch other than master, a version `pyproject.toml` does not hold, a tag
-that exists here or on GitHub, and a CHANGELOG without that entry. `--dry-run` turns those refusals
-into warnings and stops after the build; assets land in `.cache/release/v<version>/`.
+[`publish.sh <version>`](../publish.sh), anywhere with git (the phone included), checks and tags: it
+refuses a dirty tree, a branch other than master, a version `pyproject.toml` does not hold, a tag
+that exists here or on GitHub, and a CHANGELOG without a `- v<version> ...` entry; then pushes an
+annotated tag with master in one atomic push. `--dry-run` stops after the checks.
 
-The Mac, not CI, because CI's caches start cold on every new pin: the sherpa wheel took 30 minutes
-on the runner, and v0.1.3 took 37.6 min, where the Mac's `.cache/release/` and Docker's ccache
-volumes keep both wheels and llama-server between releases. Measured 2026-12-23,
-`publish.sh --dry-run 0.1.5` with both wheels' ccache warm and the onnxruntime wheel already built:
-5 min 37 s, the sherpa wheel rebuilt in 1 min 44 s. A self-hosted runner was rejected: a public
-repository's workflows would run on the Mac.
+The tag runs [`release.yml`](../.github/workflows/release.yml): `build` on `ubuntu-24.04-arm`
+(`ARM64_RUNNER` names another) checks the tag against `pyproject.toml` and runs `release.sh`; `mac`
+on `macos-15` (`MACOS_ARM64_RUNNER`) runs `dist.sh --public`; `publish` writes one `SHA256SUMS` over
+the six and `gh release create --verify-tag` with that CHANGELOG entry as notes. On master, weekly
+and by hand the same builds only upload artifacts: master runs when `natives/`, `wheels/`,
+`tinyasr-pipe/`, `dist.sh` or the workflow move.
 
-[`release.yml`](../.github/workflows/release.yml) stays as the clean-room check: the same builds on
-`ubuntu-24.04-arm` (`ARM64_RUNNER` names another) and `macos-15` (`MACOS_ARM64_RUNNER`), uploading
-each job's assets as an artifact and publishing nothing. It runs on a manual dispatch, on master
-when `natives/`, `wheels/`, `tinyasr-pipe/`, `dist.sh` or the workflow move, and weekly, so a pin
-that only builds on the Mac's caches shows up there. A run restores only its own ref's caches and
-the default branch's ([GitHub's cache
+A run restores only its own ref's caches and the default branch's ([GitHub's cache
 restrictions](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching)),
-so they live on master, and the weekly run beats the 7-day eviction.
+so they live on master, and the weekly run beats the 7-day eviction; a tag restores from there. A
+tag pushed before master's run for a moved pin finishes starts cold: the sherpa wheel took 30
+minutes on the runner, v0.1.3 37.6 min. Push the pin to master, wait for its run, then tag. A
+release that changes only Python reuses every cache.
 
 The caches below are `release.sh`'s: `.cache/release/` here, the Actions cache in CI. Each holds an
 `inputs.sha256` over the files CI keys it by; one that does not match rebuilds, so a pin moved here
@@ -100,8 +95,8 @@ caches rebuilt from warm ccache volumes: 7 min 38 s.
 - Here, on the phone: both natives build; `release.sh` end to end with a stand-in sherpa wheel,
   twice, every asset byte-identical; the site's `pydantic_core` (`musllinux_1_1`) imports on the
   sysroot's Python.
-- On the Mac, 2026-12-23: `publish.sh --dry-run 0.1.5`, every asset built; actionlint 1.7.12 passes
-  the workflow.
-- Not yet: a real `publish.sh` run (tag, push, `gh release`), the clean-room run of the workflow
-  without its publish job, and `ship.sh` against a Mac-built release. After the first release, by
-  hand: coderote's download on the emulator and the GigaAM probe ([CLAUDE.md](../CLAUDE.md)).
+- On the Mac, 2026-12-23: the Mac build of every asset (the earlier `publish.sh --dry-run 0.1.5`);
+  actionlint 1.7.12 passed the workflow before its publish job came back.
+- Not yet: a tag's publish job since its return, and `ship.sh` against a CI-built release. After the
+  first release, by hand: coderote's download on the emulator and the GigaAM probe
+  ([CLAUDE.md](../CLAUDE.md)).
