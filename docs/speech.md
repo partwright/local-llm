@@ -97,14 +97,17 @@ disagreed in 60 places.
 - `WS /v1/audio/stream?recogniser=<name>&word=<w>`, `recogniser` repeated to merge: binary frames of
   f32 LE in, each to every recogniser at once; per frame JSON `{"text", "done", "spans"}` after
   postprocess, the first recogniser's text; a text frame `{"engine", "text"}` adds a text-only
-  engine; each `skip=<w>` is cut from the start of every engine's final text before the merge (a
-  wake word Yandex's text already lacks would open every merge with a dispute); with `agree=<n>` a
-  dispute that n engines settle alike (by the same key) is their words alone, a tie stays a dispute,
-  and engines that heard nothing there never settle it; the text frame `finish` ends with `done:
-  true`, the merged text and `engines`, each engine's `{"text"}`, a recogniser's with `"words"`,
-  each `{"text", "start", "end", "logp"}` as its word fields allow; an error is `{"error"}` then a
-  close (1008 for the client's fault, 1011 for the server's). Tailnet callers need the token in the
-  handshake headers.
+  engine; `pause=<s>` is the silence that closes a GigaAM part (0.3 s without), `draft=<s>`
+  re-recognises its open part every that many seconds of it and sends that text until the part
+  closes (its words feed neither the merge nor `done`; coderote's docs/dictation.md has the phone's
+  numbers); a recogniser without parts ignores both; each `skip=<w>` is cut from the start of every
+  engine's final text before the merge (a wake word Yandex's text already lacks would open every
+  merge with a dispute); with `agree=<n>` a dispute that n engines settle alike (by the same key) is
+  their words alone, a tie stays a dispute, and engines that heard nothing there never settle it;
+  the text frame `finish` ends with `done: true`, the merged text and `engines`, each engine's
+  `{"text"}`, a recogniser's with `"words"`, each `{"text", "start", "end", "logp"}` as its word
+  fields allow; an error is `{"error"}` then a close (1008 for the client's fault, 1011 for the
+  server's). Tailnet callers need the token in the handshake headers.
 - `POST /v1/audio/transcriptions`: OpenAI's multipart (`file`, `model` = recogniser name or two
   joined by `+`, `response_format` json or text). WAV, 16-bit PCM or f32 at any rate and channel
   count: mixed to mono, resampled linearly to 16 kHz in plain Python (no resampler wheel known for

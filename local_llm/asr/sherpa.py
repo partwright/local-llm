@@ -1,5 +1,6 @@
 """GigaAM v4 through sherpa-onnx: Silero closes a part at each pause and GigaAM, an offline model,
-recognises it whole while the speaker goes on (coderote's SherpaSpeech.kt). The model loads on
+recognises it whole while the speaker goes on (coderote's SherpaSpeech.kt); with a draft, the open
+part is recognised again every so often, its text shown until the part closes. The model loads on
 the first `start` and `close` frees it; sherpa-onnx is imported only then."""
 
 from __future__ import annotations
@@ -15,7 +16,8 @@ from .protocols import RATE, Samples, Word
 
 log = logging.getLogger(__name__)
 
-# Facts of GigaAM's and Silero's formats; a part ends at a 0.3 s pause and never exceeds 20 s.
+# Facts of GigaAM's and Silero's formats; a part ends at a 0.3 s pause unless a stream sets one,
+# and never exceeds 20 s.
 ENCODER = "encoder.int8.onnx"
 DECODER = "decoder.onnx"
 JOINER = "joiner.onnx"
@@ -83,12 +85,12 @@ class Sherpa:
         self._pieces = Pieces.read(m(TOKENS))
         log.info("GigaAM loaded in %.2f s, %s", time.monotonic() - began, BEAM if beam else GREEDY)
 
-    def voice(self) -> Any:
+    def voice(self, pause: float = PAUSE_S) -> Any:
         import sherpa_onnx  # pyright: ignore[reportMissingImports]
 
         config = sherpa_onnx.VadModelConfig()
         config.silero_vad.model = str(self.model.path(VOICE))
-        config.silero_vad.min_silence_duration = PAUSE_S
+        config.silero_vad.min_silence_duration = pause
         config.silero_vad.max_speech_duration = LONGEST_S
         config.silero_vad.window_size = WINDOW
         config.sample_rate = RATE
@@ -124,12 +126,21 @@ def join_parts(parts: list[str]) -> str:
 
 class Dictating:
     def __init__(self, owner: Sherpa, recognizer: Any, hotwords: str) -> None:
+        self._owner = owner
         self._recognizer = recognizer
         self._hotwords = hotwords
         self._detector: Any = owner.voice()
+        self._draft_every = 0  # samples of open part between drafts; 0: no drafts
+        self._drafted = 0  # the open part's length at its last draft
+        self._draft = ""
         self._parts: list[str] = []
         self._words: list[Word] = []
         self._tail = Samples("f")  # Silero reads whole windows; the rest waits for more
+
+    def pace(self, pause: float | None, draft: float | None) -> None:
+        if pause is not None:
+            self._detector = self._owner.voice(pause)
+        self._draft_every = round(draft * RATE) if draft else 0
 
     def accept(self, samples: Samples) -> str:
         whole = self._tail + samples
@@ -139,7 +150,12 @@ class Dictating:
             at += WINDOW
             self._drain()
         self._tail = whole[at:]
-        return join_parts(self._parts)
+        if self._draft_every and self._detector.is_speech_detected():
+            open_part = self._detector.current_segment.samples
+            if len(open_part) - self._drafted >= self._draft_every:
+                self._draft = str(self._decode(open_part).text)
+                self._drafted = len(open_part)
+        return join_parts([*self._parts, self._draft])
 
     def finish(self) -> str:
         if self._tail:  # padded with silence to a whole window
@@ -148,6 +164,7 @@ class Dictating:
             self._tail = Samples("f")
         self._detector.flush()
         self._drain()
+        self._draft = ""
         return join_parts(self._parts)
 
     def words(self) -> tuple[Word, ...]:
@@ -161,13 +178,17 @@ class Dictating:
             front = self._detector.front
             self._parts.append(self._recognise(front.samples, front.start / RATE))
             self._detector.pop()
+            self._draft, self._drafted = "", 0
 
-    def _recognise(self, samples: list[float], offset: float) -> str:
+    def _decode(self, samples: list[float]) -> Any:
         r = self._recognizer
         stream = r.create_stream(hotwords=self._hotwords) if self._hotwords else r.create_stream()
         stream.accept_waveform(RATE, samples)
         r.decode_stream(stream)
-        result = stream.result
+        return stream.result
+
+    def _recognise(self, samples: list[float], offset: float) -> str:
+        result = self._decode(samples)
         self._words += words_of(
             list(result.tokens), list(result.timestamps), list(result.ys_log_probs), offset
         )

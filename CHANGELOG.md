@@ -63,6 +63,9 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
   `<свет|цвет|свет>`, for alisa's agent to settle; `done` carries each engine's text and each
   recogniser's words with their log-probabilities. A spelled number agrees with its digits. GigaAM
   and tinyasr give their words with the doubt of their least sure letter token.
+- A stream's `pause` sets the silence that closes GigaAM's part, and `draft` recognises the open
+  part again every that many seconds of it, its text shown until the part closes: on the phone, a
+  word on the line 0.2 s after it ends instead of 2.7 s.
 - `PUT /admin/recognisers/<name>/languages` sets a `pipe` recogniser's tinyasr codes from its next
   utterance, checked against the model file's name and saved in `kept.json`; the Mac's tinyasr runs
   Russian only, since `["ru", "en"]` turned «Алиса, выключи свет» English.

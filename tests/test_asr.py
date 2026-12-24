@@ -12,6 +12,7 @@ from array import array
 from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -31,7 +32,7 @@ from local_llm.asr.sherpa import words_of
 from local_llm.asr.speech import Settings, Speech, SpeechError, chain
 from local_llm.config import Config, merge
 from local_llm.plugins import BUILTIN, Kind, PluginError, Plugins, build, build_list, build_named
-from tests.fakes import Counting, FakeBudget, FakeEngine, Gated, config
+from tests.fakes import Counting, FakeBudget, FakeEngine, Gated, Pacing, config
 
 ROOT = Path(__file__).resolve().parent.parent
 REMOTE = {"x-forwarded-for": "100.64.0.1"}
@@ -406,11 +407,116 @@ def test_sherpa_without_its_model_says_so_before_importing(tmp_path: Path) -> No
         Sherpa(model).start()
 
 
+class Segment:
+    def __init__(self, samples: list[float], start: int = 0) -> None:
+        self.samples, self.start = samples, start
+
+
+class Detector:
+    """Silero as sherpa shows it: every sample is speech, and a part closes at `closes` samples."""
+
+    def __init__(self, closes: int) -> None:
+        self.closes, self.open, self.done = closes, [], []
+
+    def accept_waveform(self, window) -> None:
+        self.open += list(window)
+        if len(self.open) >= self.closes:
+            self.done.append(Segment(self.open))
+            self.open = []
+
+    def is_speech_detected(self) -> bool:
+        return bool(self.open)
+
+    @property
+    def current_segment(self) -> Segment:
+        return Segment(self.open)
+
+    def empty(self) -> bool:
+        return not self.done
+
+    @property
+    def front(self) -> Segment:
+        return self.done[0]
+
+    def pop(self) -> None:
+        self.done.pop(0)
+
+    def flush(self) -> None:
+        if self.open:
+            self.done.append(Segment(self.open))
+            self.open = []
+
+
+class Decoder:
+    """GigaAM as sherpa shows it: a part decodes to its length in samples."""
+
+    def __init__(self) -> None:
+        self.decoded: list[int] = []
+
+    def create_stream(self, hotwords: str = ""):
+        decoder = self
+
+        class Stream:
+            def accept_waveform(self, rate: int, samples: list[float]) -> None:
+                decoder.decoded.append(len(samples))
+                n = len(samples)
+                self.result = SimpleNamespace(
+                    text=f"w{n}", tokens=[f"▁w{n}"], timestamps=[0.0], ys_log_probs=[-0.1]
+                )
+
+        return Stream()
+
+    def decode_stream(self, stream) -> None:
+        pass
+
+
+def test_gigaam_drafts_its_open_part_and_the_close_replaces_the_draft() -> None:
+    from local_llm.asr.sherpa import WINDOW, Dictating
+
+    pauses: list[float] = []
+
+    class Owner:
+        def voice(self, pause: float = 0.3) -> Detector:
+            pauses.append(pause)
+            return Detector(closes=WINDOW * 4)
+
+    decoder = Decoder()
+    u = Dictating(Owner(), decoder, "")
+    u.pace(0.15, WINDOW / 16000)  # a draft every window of open part
+    window = array("f", [0.1] * WINDOW)
+    assert pauses == [0.3, 0.15]
+    assert u.accept(window) == f"w{WINDOW}"
+    assert u.accept(window) == f"w{WINDOW * 2}"
+    u.accept(window)
+    assert u.accept(window) == f"w{WINDOW * 4}"  # closed: the part's own text, no draft
+    assert u.accept(window) == f"w{WINDOW * 4} w{WINDOW}"
+    assert u.finish() == f"w{WINDOW * 4} w{WINDOW}"
+    assert [w.text for w in u.words()] == [f"w{WINDOW * 4}", f"w{WINDOW}"]  # drafts give no words
+    quiet = Dictating(Owner(), Decoder(), "")
+    quiet.accept(window)
+    assert quiet.accept(window) == ""  # no draft asked: nothing until the part closes
+
+
 # routes
 
 
 def post_wav(c: TestClient, data: bytes, **form: str) -> httpx.Response:
     return c.post("/v1/audio/transcriptions", files={"file": ("a.wav", data)}, data=form)
+
+
+def test_a_stream_hands_its_pause_and_draft_to_a_paced_recogniser(tmp_path: Path) -> None:
+    says = {"p": {"use": "tests.fakes:Pacing"}, "c": {"use": "tests.fakes:Counting"}}
+    with TestClient(app_with(tmp_path, Settings(default="p", recognisers=says))) as c:
+        with c.websocket_connect("/v1/audio/stream?recogniser=p&pause=0.15&draft=1") as ws:
+            ws.send_text("finish")
+            ws.receive_json()
+        with c.websocket_connect("/v1/audio/stream?recogniser=p") as ws:
+            ws.send_text("finish")
+            ws.receive_json()
+        with c.websocket_connect("/v1/audio/stream?recogniser=c&pause=0.15") as ws:
+            ws.send_text("finish")
+            assert ws.receive_json()["text"] == "0."  # one without a pause ignores it
+    assert Pacing.paced == [(0.15, 1.0), (None, None)]
 
 
 def test_a_stream_answers_every_frame_then_finishes(tmp_path: Path) -> None:

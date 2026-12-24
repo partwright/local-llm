@@ -26,7 +26,7 @@ from . import listed
 from .audio import AudioError, frame, to_speech
 from .merge import MergeError, Together
 from .models import ModelError, NotDownloaded
-from .protocols import RATE, Fixed, Samples, Utterance
+from .protocols import RATE, Fixed, Paced, Samples, Utterance
 from .speech import Busy, RecogniserState, Speech, SpeechError, UnknownRecogniser
 
 log = logging.getLogger(__name__)
@@ -120,11 +120,16 @@ class Opened:
         words: tuple[str, ...] = (),
         skip: tuple[str, ...] = (),
         agree: int = 0,
+        pause: float | None = None,
+        draft: float | None = None,
     ) -> Together:
         """A failure hands back what opened."""
         try:
             for name in names:
                 self.parts.append((name, await self._speech.open(name, words)))
+            for _, utterance in self.parts:
+                if isinstance(utterance, Paced):
+                    utterance.pace(pause, draft)
             labels = [name or self._speech.settings.default for name, _ in self.parts]
             shown = [self._speech.held(name).shown for name, _ in self.parts]
             self.utterance = Together(labels, [u for _, u in self.parts], skip, agree, shown)
@@ -152,6 +157,8 @@ def router(speech: Speech, guard: Any) -> APIRouter:
         word: Annotated[list[str] | None, Query()] = None,
         skip: Annotated[list[str] | None, Query()] = None,
         agree: Annotated[int, Query(ge=0)] = 0,
+        pause: Annotated[float | None, Query(gt=0)] = None,
+        draft: Annotated[float | None, Query(gt=0)] = None,
     ) -> None:
         """Binary frames of f32 LE mono 16 kHz in; per frame, the whole text so far as JSON
         {text, done, spans}; the text frame `finish` ends with done; an error is a JSON
@@ -161,12 +168,16 @@ def router(speech: Speech, guard: Any) -> APIRouter:
         engine's own text and a recogniser's words with the times and log-probabilities it is set
         to give. Each `skip`
         word is cut from the start of every engine's final text before the merge: a wake word.
-        With `agree`, a dispute that many engines settle alike is their words alone."""
+        With `agree`, a dispute that many engines settle alike is their words alone. `pause` is the
+        silence that closes a part, `draft` how many seconds of an open part pass between its
+        drafts, for a recogniser that has them (GigaAM's); the others ignore both."""
         await ws.accept()
         opened = Opened(speech)
         names: list[str | None] = list(recogniser or [None])
         try:
-            utterance = await opened.open(names, tuple(word or ()), tuple(skip or ()), agree)
+            utterance = await opened.open(
+                names, tuple(word or ()), tuple(skip or ()), agree, pause, draft
+            )
         except (UnknownRecogniser, NotDownloaded, MergeError) as e:
             return await fail(ws, str(e), status.WS_1008_POLICY_VIOLATION)
         except Exception as e:  # a library's load failure: the client hears why

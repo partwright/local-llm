@@ -231,6 +231,26 @@ class Heard:
         self.closed = True
 
 
+class Pacing:
+    """A Counting recogniser whose utterances record the pause and draft the stream set."""
+
+    paced: ClassVar[list[tuple[float | None, float | None]]] = []
+
+    def __init__(self, model: object = None) -> None:
+        self.model = model
+
+    def start(self, words: tuple[str, ...] = ()) -> "Paces":
+        return Paces("")
+
+    def close(self) -> None:
+        pass
+
+
+class Paces(Heard):
+    def pace(self, pause: float | None, draft: float | None) -> None:
+        Pacing.paced.append((pause, draft))
+
+
 class Saying:
     """A recogniser that hears `says`, a space-separated text, every word at `logp`; its frames
     are only counted."""

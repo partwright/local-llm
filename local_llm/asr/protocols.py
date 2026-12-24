@@ -58,6 +58,14 @@ class Recogniser(Protocol):
 
 
 @runtime_checkable
+class Paced(Protocol):
+    """An utterance whose pause closes a part, and which can show its open part as a draft: both
+    set before the first frame, `None` keeping the recogniser's own."""
+
+    def pace(self, pause: float | None, draft: float | None) -> None: ...
+
+
+@runtime_checkable
 class Lingual(Protocol):
     """A recogniser whose languages change between utterances: the start one first."""
 
