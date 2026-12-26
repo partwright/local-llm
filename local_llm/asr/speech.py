@@ -24,7 +24,14 @@ from .models import Downloads, ModelFiles, Pins
 from .protocols import Detailed, Fixed, Lingual, Postprocess, Recogniser, Span, Utterance
 
 log = logging.getLogger(__name__)
-KEYS = {"models", "idle_unload_seconds", "default", "recognisers", "postprocess"}
+KEYS = {
+    "models",
+    "idle_unload_seconds",
+    "default",
+    "favour_list",
+    "recognisers",
+    "postprocess",
+}
 # A recogniser table's keys read here, not by its constructor: the word fields a client gets.
 TIMESTAMPS, PROBABILITIES = "timestamps", "probabilities"
 SHOWN = (TIMESTAMPS, PROBABILITIES)
@@ -49,6 +56,7 @@ class Settings:
     models: Path | None = None
     idle_unload_s: float = 30.0
     default: str = ""
+    favour_list: bool = True
     recognisers: dict[str, dict[str, Any]] = field(default_factory=dict)
     postprocess: list[dict[str, Any]] = field(default_factory=list)
 
@@ -62,6 +70,7 @@ class Settings:
             models=models and base / models,  # an absolute path stays as it is
             idle_unload_s=float(table.get("idle_unload_seconds", Settings.idle_unload_s)),
             default=table.get("default", ""),
+            favour_list=bool(table.get("favour_list", Settings.favour_list)),
             recognisers=dict(table.get("recognisers", {})),
             postprocess=list(table.get("postprocess", [])),
         )
@@ -248,13 +257,23 @@ class Speech:
             if held.loaded or (held.model and held.model.missing()):
                 return
             try:
-                utterance = await asyncio.to_thread(held.recogniser.start, ())
+                utterance = await asyncio.to_thread(held.recogniser.start, self.favoured())
                 await asyncio.to_thread(utterance.close)
             except Exception:
                 log.exception("recogniser %s could not be loaded to keep", name)
                 return
             held.loaded = True
             log.info("recogniser %s loaded to keep", name)
+
+    def favoured(self, words: tuple[str, ...] = ()) -> tuple[str, ...]:
+        """A stream's words, then what the replacement list writes: a term worth correcting is one
+        worth hearing right."""
+        from .wordfix import WordFix
+
+        if not self.settings.favour_list:
+            return words
+        lists = [p.spellings() for p in self.postprocess if isinstance(p, WordFix)]
+        return tuple(dict.fromkeys([*words, *(w for spellings in lists for w in spellings)]))
 
     def replacements(self) -> Path | None:
         """The owner's replacement list: the first wordfix's file, if one has a file."""
@@ -290,7 +309,8 @@ class Speech:
                 held.release = None
             if held.model:
                 held.model.require()
-            utterance = await asyncio.to_thread(held.recogniser.start, words)
+            favoured = self.favoured(words)
+            utterance = await asyncio.to_thread(held.recogniser.start, favoured)
             held.loaded = True
             held.utterances += 1
             return utterance

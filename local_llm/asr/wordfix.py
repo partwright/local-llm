@@ -103,6 +103,7 @@ class WordFix:
         self._by_stem: dict[str, list[int]] = {}
         self._by_ends: dict[tuple[str, str], list[int]] = {}
         self.size = 0  # entries in the list
+        self._spellings: tuple[str, ...] = ()
         self._given = entries is not None
         if entries is not None:
             self._use(list(entries))
@@ -112,6 +113,11 @@ class WordFix:
     def of(cls, text: str, *, min_stem: int = 3, min_sound: int = 4, min_fuzzy: int = 6) -> WordFix:
         """A fixer over a list given as text: the editor's "try on typed text", and tests."""
         return cls(entries=parse(text), min_stem=min_stem, min_sound=min_sound, min_fuzzy=min_fuzzy)
+
+    def spellings(self) -> tuple[str, ...]:
+        """What the list writes: the speaker's own terms, for a recogniser to favour."""
+        self._reload()
+        return self._spellings
 
     def apply(self, text: str) -> Fixed:
         self._reload()
@@ -239,6 +245,7 @@ class WordFix:
                 by_ends.setdefault(e, []).append(k)
         self._forms, self._by_stem, self._by_ends = forms, by_stem, by_ends
         self.size = len(entries)
+        self._spellings = tuple(dict.fromkeys(e.canonical for e in entries))
 
 
 class _Form:

@@ -23,13 +23,14 @@ from starlette.websockets import WebSocketDisconnect
 from local_llm.app import create_app
 from local_llm.asr import numbers
 from local_llm.asr.audio import AudioError, frame, mono, read_wav, resample, to_speech
-from local_llm.asr.merge import NOTHING, lead, notation, text_words
+from local_llm.asr.merge import NOTHING, collapsed, lead, notation, text_words
 from local_llm.asr.models import ModelError, NotDownloaded, Pins
 from local_llm.asr.pieces import Pieces, clean, hotwords
 from local_llm.asr.pipe import Pipe, PipeError
 from local_llm.asr.protocols import Fixed, Samples, Span, Word
 from local_llm.asr.sherpa import words_of
 from local_llm.asr.speech import Settings, Speech, SpeechError, chain
+from local_llm.asr.wordfix import WordFix
 from local_llm.config import Config, merge
 from local_llm.plugins import BUILTIN, Kind, PluginError, Plugins, build, build_list, build_named
 from tests.fakes import Counting, FakeBudget, FakeEngine, Gated, Pacing, config
@@ -495,6 +496,96 @@ def test_gigaam_drafts_its_open_part_and_the_close_replaces_the_draft() -> None:
     quiet = Dictating(Owner(), Decoder(), "")
     quiet.accept(window)
     assert quiet.accept(window) == ""  # no draft asked: nothing until the part closes
+
+
+class Silero:
+    """Silero with its parts given, in samples; each closes once the audio passes its end."""
+
+    def __init__(self, parts: list[tuple[int, int]]) -> None:
+        self.parts, self.heard = list(parts), 0
+
+    def accept_waveform(self, window) -> None:
+        self.heard += len(window)
+
+    def empty(self) -> bool:
+        return not self.parts or self.parts[0][1] > self.heard
+
+    @property
+    def front(self) -> Segment:
+        start, end = self.parts[0]
+        return Segment([0.1] * (end - start), start)
+
+    def pop(self) -> None:
+        self.parts.pop(0)
+
+    def flush(self) -> None:
+        self.heard = 10**9
+
+
+def test_gigaams_near_parts_are_recognised_again_as_one() -> None:
+    from local_llm.asr.sherpa import LONGEST_S, PAD_S, Dictating
+
+    s, pad = 16000, int(PAD_S * 16000)
+    # 1 s apart: one stretch; 3 s of silence: another; and one that would pass 20 s starts anew
+    long = int(LONGEST_S * s)
+    parts = [(s, 2 * s), (3 * s, 4 * s), (7 * s, 8 * s), (9 * s, 7 * s + long + 1)]
+
+    class Owner:
+        def voice(self, pause: float = 0.3) -> Silero:
+            return Silero(parts)
+
+    decoder = Decoder()
+    u = Dictating(Owner(), decoder, "", join=2.0)
+    u.accept(array("f", bytes(4 * 30 * s)))
+    text = u.finish()
+    alone = [f"w{s}", f"w{parts[3][1] - parts[3][0]}"]
+    assert text.split() == [f"w{3 * s + 2 * pad}", *alone]
+    words = u.words()
+    assert [w.text for w in words] == text.split() and all(w.cut for w in words)
+    assert words[0].start == 1 - PAD_S
+    u.close()
+    apart = Dictating(Owner(), Decoder(), "")  # no join asked: each part as it was
+    apart.accept(array("f", bytes(4 * 30 * s)))
+    assert apart.finish().split() == [f"w{s}", f"w{s}", *alone]
+    apart.close()
+
+
+def test_a_cuts_full_stop_stays_only_where_another_engine_stops() -> None:
+    def said(text: str, cut: tuple[int, ...] = ()) -> list[Word]:
+        return [Word(w, i, i, -0.1, i in cut) for i, w in enumerate(text.split())]
+
+    first = "Fix the. Reflow of it. Please."
+    assert notation([said(first, (1, 4, 5)), said("Fix the reflow of it. Please.")]) == (
+        "Fix the reflow of it. Please."
+    )
+    # not a cut's stop, or no engine that punctuates: as the first wrote it
+    assert notation([said(first), said("Fix the reflow of it. Please.")]) == first
+    assert notation([said(first, (1, 4)), said("fix the reflow of it please")]) == first
+    # a name keeps its capital: the other engine writes it so too
+    assert notation([said("Ask. Anna.", (0,)), said("Ask Anna.")]) == "Ask Anna."
+
+
+def test_a_dispute_the_list_settles_is_written_once() -> None:
+    fixer = WordFix.of("Coderote = код рот | codrad\nZig = зиг")
+    fixed = collapsed(fixer.apply("в <код рот|codrad> на <зиг|∅> и <свет|цвет>"))
+    assert fixed.text == "в Coderote на <Zig|∅> и <свет|цвет>"
+    assert [fixed.text[s.start : s.end] for s in fixed.spans] == ["Coderote", "Zig"]
+
+
+def test_the_lists_spellings_are_favoured_beside_a_streams_words(tmp_path: Path) -> None:
+    (tmp_path / ".cache").mkdir(exist_ok=True)
+    (tmp_path / ".cache/list.txt").write_text("Herdr = хердр\nZig = зиг\n", encoding="utf-8")
+    steps = [{"use": "wordfix", "path": "list.txt"}]
+    with TestClient(app_with(tmp_path, counting(postprocess=steps))) as c:
+        with c.websocket_connect("/v1/audio/stream?word=Anna&word=Zig") as ws:
+            ws.send_text("finish")
+            ws.receive_json()
+        assert Counting.instances[-1].starts == [("Anna", "Zig", "Herdr")]
+    with TestClient(app_with(tmp_path, counting(postprocess=steps, favour_list=False))) as c:
+        with c.websocket_connect("/v1/audio/stream?word=Anna") as ws:
+            ws.send_text("finish")
+            ws.receive_json()
+        assert Counting.instances[-1].starts == [("Anna",)]
 
 
 # routes

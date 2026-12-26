@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field, StrictBool
 
 from . import listed
 from .audio import AudioError, frame, to_speech
-from .merge import MergeError, Together
+from .merge import MergeError, Together, collapsed
 from .models import ModelError, NotDownloaded
 from .protocols import RATE, Fixed, Paced, Samples, Utterance
 from .speech import Busy, RecogniserState, Speech, SpeechError, UnknownRecogniser
@@ -257,7 +257,7 @@ def router(speech: Speech, guard: Any) -> APIRouter:
         return speech.fix(text)
 
     def final(utterance: Together) -> Fixed:
-        return speech.fix(utterance.finish())
+        return collapsed(speech.fix(utterance.finish()))
 
     async def fail(ws: WebSocket, error: str, code: int) -> None:
         log.warning("speech stream closed: %s", error)
@@ -302,7 +302,7 @@ def router(speech: Speech, guard: Any) -> APIRouter:
             raise HTTPException(503, f"recognition failed: {e}") from e
         finally:
             await opened.done()
-        fixed = speech.fix(text)
+        fixed = collapsed(speech.fix(text))
         if response_format == TEXT:
             return PlainTextResponse(fixed.text)
         spans = [

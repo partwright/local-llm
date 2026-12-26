@@ -42,7 +42,7 @@ utterance (196 ms at 11 s, 637 ms at 135 s): its paragraph pass rereads every co
   model `idle_unload_seconds` (30) after its last. coderote freed GigaAM's 240 MB after each
   dictation; a load costs 0.65-0.72 s on the Mac, so a dictation within the window skips it.
 - **`sherpa-onnx`**: GigaAM v4 offline with Silero cutting parts at 0.3 s pauses, at most 20 s, each
-  recognised while the next is spoken. Words (config plus a stream's `word` parameters) are spelled
+  recognised while the next is spoken, then near parts once more as one ("Joined parts"). Words (config plus a stream's `word` parameters) are spelled
   in GigaAM's pieces from `tokens.txt` by merge rank, each also capitalised; any word switches the
   decoder from greedy to `modified_beam_search` until the next load. Optional dependency: the `asr`
   extra, imported only at load.
@@ -59,6 +59,45 @@ utterance (196 ms at 11 s, 637 ms at 135 s): its paragraph pass rereads every co
   `vendor/tinyasr/src`, apply the patch, rebuild. The phone turns tinyasr's word fields on: the
   release's helper takes the sixth argument; coderote's older one takes five and fails every
   utterance.
+
+- **Favoured words come from the replacement list too** (`favour_list`): a term worth correcting is
+  one worth hearing right, so what the list writes is favoured beside the stream's `word`s. The
+  shipped list has entries, so GigaAM runs beam search for everyone, about 5x its greedy decode.
+- **GigaAM has no language choice**: a client's languages reach tinyasr only, and until the end a
+  merge shows GigaAM's text, so English fixed there can still show Cyrillic on the line.
+
+## Joined parts
+
+GigaAM reads each part with no memory of the last. Cut at 0.3 s, a speaker who stops to think gives
+it fragments; it ends each with a full stop and, on two or three words of accented English, often
+writes them in Cyrillic («Лайк би креатив.»). A longer pause alone would hold the line back, so the
+parts stay for the line, and those less than `join` (2 s) apart, 20 s at most together, are
+recognised again as one, with 0.25 s of audio kept each side, on a thread beside the stream's. A
+stretch's text replaces its parts' when it is ready; `finish` waits for the last.
+
+In the merge, a full stop where GigaAM's audio was cut stays only if another engine that punctuates
+stops there too. After the replacement list has run, a dispute whose variants became one spelling is
+written once.
+
+Measured on the S26 Ultra, 2026-12-26, one speaker's kept dictations, no reference text, so against
+tinyasr, which is no truth either: words that differ from its, words in the other alphabet, and
+sentences. 44 clips not looked at while choosing the settings; the words are the replacement lists'
+spellings and project names. `giga_heldout.py` and `giga_score.py`, in the lab's
+`.cache/coderote/explore/`:
+
+| clips      | recognised              | differ | other alphabet | sentences (tinyasr) |
+|------------|-------------------------|--------|----------------|---------------------|
+| 18 English | parts alone             | 25.6 % | 31             | 86 (37)             |
+| 18 English | joined, words favoured  | 21.6 % | 19             | 42 (37)             |
+| 26 Russian | parts alone             | 14.0 % | 28             | 127 (79)            |
+| 26 Russian | joined, words favoured  | 11.4 % | 41             | 83 (79)             |
+
+Through this code, merged with tinyasr's kept words, 26 more clips (612 s): disputes 80 to 69, full
+stops and other ends 164 to 82, where tinyasr has 81 (`verify/dictation/joined_e2e.py` there).
+In Russian the other alphabet is mostly English terms spelled as such, which is the aim.
+Gain before the recogniser changed nothing on these recordings (speech 30 dB over the noise).
+
+[speech-adapt.md](speech-adapt.md) designs the next step, a model tuned to its speaker.
 
 ## Engines, merged
 

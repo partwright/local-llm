@@ -27,12 +27,14 @@ class Utterance(Protocol):
 @dataclass(frozen=True)
 class Word:
     """A heard word: seconds from the utterance's start, and the log-probability of its least sure
-    letter-bearing token; None from an engine that gives text only."""
+    letter-bearing token; None from an engine that gives text only. `cut`: a part ended after it, so
+    its full stop may be the cut's, not the speaker's."""
 
     text: str
     start: float
     end: float
     logp: float | None
+    cut: bool = False
 
 
 @runtime_checkable

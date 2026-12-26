@@ -57,6 +57,9 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
   and the replacement list edited over `/admin/replacements`.
 - `PUT /admin/models/<name>/keep` and `PUT /admin/recognisers/<name>/keep` hold any model loaded, or
   let it go when idle, at runtime; the choice outlives a restart (`kept.json` in the state).
+- GigaAM's near parts are recognised again as one for the final text, its cut-made full stops
+  dropped where the other engine does not stop, the replacement list's spellings favoured
+  (`join`, `favour_list`); a dispute the list settles is written once.
 - Engines merged on one stream (`recogniser` repeated, model `a+b` on the file route): every
   recogniser takes each frame at once, a client adds text-only engines (alisa: Yandex's), and the
   end's text keeps agreed words and writes each disagreement as every engine's variant,

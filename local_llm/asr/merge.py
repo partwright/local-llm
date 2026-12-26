@@ -8,14 +8,16 @@ from __future__ import annotations
 
 import re
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from . import numbers
-from .protocols import Samples, Utterance, Word, Worded
+from .protocols import Fixed, Samples, Utterance, Word, Worded
 
 NOTHING = "∅"  # a variant where that engine heard no word
 OPEN, CLOSE = "<", ">"  # around a dispute's variants
+STOPS = (".", "!", "?", "…")
+_DISPUTE = re.compile(r"<([^<>|]*(?:\|[^<>|]*)+)>")
 _NOT_WORD = re.compile(r"[^\w]")
 
 
@@ -77,7 +79,7 @@ def slots(pivot: list[Word], other: list[Word]) -> list[list[Word]]:
 
 @dataclass(frozen=True)
 class Run:
-    """Agreed words, or a dispute: each engine's words over the same stretch, in engine order."""
+    """One agreed word, or a dispute: each engine's words over the same stretch, in engine order."""
 
     agreed: bool
     variants: tuple[tuple[Word, ...], ...]
@@ -99,7 +101,7 @@ def runs(engines: list[list[Word]]) -> list[Run]:
             if open_run is not None:
                 out.append(Run(False, tuple(tuple(v) for v in open_run)))
                 open_run = None
-            out.append(Run(True, ((pivot[i],),)))
+            out.append(Run(True, ((pivot[i],), *(tuple(t) for t in theirs))))
             continue
         if not mine and not any(theirs):
             continue
@@ -135,13 +137,65 @@ def settled(variants: tuple[tuple[Word, ...], ...], agree: int) -> tuple[Word, .
     return max(alike.values(), key=len)[0]
 
 
+def ends(text: str) -> bool:
+    return text.rstrip("\"'»”)").endswith(STOPS)
+
+
+def unstopped(engines: list[list[Word]]) -> list[list[Word]]:
+    """The first engine's words without the full stops a part's cut gave it: one after a `cut`
+    word stays only if an engine that punctuates also stops there. The last word keeps its own."""
+    first, others = engines[0], [e for e in engines[1:] if any(ends(w.text) for w in e)]
+    if not others or not any(w.cut for w in first):
+        return engines
+    heard: list[list[Word]] = [[] for _ in first]  # what the others wrote in each word's place
+    for other in others:
+        for i, j in align([key(w.text) for w in first], [key(w.text) for w in other]):
+            if i is not None and j is not None and key(first[i].text) == key(other[j].text):
+                heard[i].append(other[j])
+    out = list(first)
+    for i, word in enumerate(first[:-1]):
+        if not (word.cut and word.text.endswith(".") and heard[i]):
+            continue
+        if any(ends(w.text) for w in heard[i]):
+            continue
+        out[i] = replace(word, text=word.text.rstrip("."))
+        after = out[i + 1]
+        if any(w.text[:1].islower() for w in heard[i + 1]):
+            out[i + 1] = replace(after, text=after.text[:1].lower() + after.text[1:])
+    return [out, *engines[1:]]
+
+
+def collapsed(fixed: Fixed) -> Fixed:
+    """Disputes the replacement list settled, as their one spelling: it runs over the merged text,
+    so «код рот» and "Codrad" both become Coderote inside the marks."""
+    text, spans, copied = "", [], 0
+
+    def keep(start: int, end: int) -> None:
+        nonlocal text
+        shift = len(text) - start
+        for s in fixed.spans:
+            if start <= s.start and s.end <= end:
+                spans.append(replace(s, start=s.start + shift, end=s.end + shift))
+        text += fixed.text[start:end]
+
+    for m in _DISPUTE.finditer(fixed.text):
+        variants = m[1].split("|")
+        if NOTHING in variants or len({key(v) for v in variants}) > 1 or not key(variants[0]):
+            continue
+        keep(copied, m.start())
+        keep(m.start(1), m.start(1) + len(variants[0]))
+        copied = m.end()
+    keep(copied, len(fixed.text))
+    return Fixed(text, tuple(spans))
+
+
 def notation(engines: list[list[Word]], agree: int = 0) -> str:
     """The merged text; the first engine sets the agreed words' spelling. With `agree`, a dispute
     that many engines settle alike is their words, without the others'."""
     if not engines:
         return ""
     parts = []
-    for run in runs(engines):
+    for run in runs(unstopped(engines)):
         if run.agreed:
             parts.append(run.variants[0][0].text)
         elif (words := settled(run.variants, agree)) is not None:

@@ -113,6 +113,10 @@ models = "platforms/speech/models.toml"
 idle_unload_seconds = 30
 # The recogniser a stream or a transcription without a name gets; empty: the name is required.
 default = ""
+# Every recogniser that favours words (GigaAM) also favours what the replacement list below writes,
+# so a term added there is heard right more often, not only corrected. Any word means beam search,
+# about 5x GigaAM's greedy decode; false: only the words a stream sends.
+favour_list = true
 # Every recognised text passes these in order, each a `use` table with its options; a later
 # layer's list replaces this one whole.
 #   use = "wordfix": the owner's replacement list (GET /admin/replacements edits it). path: the
@@ -140,7 +144,9 @@ postprocess = [
 #     pauses into parts of at most 20 s; each is recognised while the next is spoken.
 #     threads: onnxruntime's threads; words: favoured in every utterance, beside a stream's own
 #     `word` parameters; boost: score added per matching piece; any word switches the decoder
-#     from greedy to beam search.
+#     from greedy to beam search. join: parts with less silence than this many seconds between
+#     them are recognised again as one (20 s at most) for the final text, which drops the full
+#     stops and wrong-alphabet words short parts get; about twice the decoding; 0: never.
 #   use = "pipe": a helper process on tinyasr-pipe's protocol, so a GPL model stays out of this
 #     one. command: the helper; languages: tinyasr's codes, each sentence decoded in every one
 #     (PUT /admin/recognisers/<name>/languages overrides them, saved across restarts);

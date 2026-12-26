@@ -98,6 +98,7 @@ def group(words: list[Word]) -> list[Word]:
         run = words[i:end]
         doubts = [w.logp for w in run if w.logp is not None]
         text = " ".join(w.text for w in run)
-        out.append(Word(text, run[0].start, run[-1].end, min(doubts) if doubts else None))
+        doubt = min(doubts) if doubts else None
+        out.append(Word(text, run[0].start, run[-1].end, doubt, run[-1].cut))
         i = end
     return out
