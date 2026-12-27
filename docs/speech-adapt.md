@@ -1,6 +1,6 @@
 # Adapting a recogniser to its speaker
 
-A design, nothing built. Any user of the dictation gets a recogniser tuned to their own voice: an
+A design; training has run by hand only, off this repository. Any user of the dictation gets a recogniser tuned to their own voice: an
 accent, two languages in one sentence, the terms they say. The recogniser is GigaAM v4; tinyasr
 stays as it is, an independent second opinion.
 
@@ -10,7 +10,8 @@ stays as it is, an independent second opinion.
   a WAV, each engine's words and chances) has the audio already. What the engines wrote is no label:
   trained on its own output, a model learns its mistakes.
 - **GigaAM's trainer takes this model** (salute-developers/GigaAM, `train_utils`): TSV manifests of
-  `path, duration, transcription_e2e`, RNN-T heads, clips of 20 s at most. It has full fine-tuning
+  `path, duration, transcription_e2e`, RNN-T heads, clips of 20 s at most (the encoder itself takes
+  400 s). It has full fine-tuning
   and a frozen encoder, no LoRA: the adapter layers are ours to add.
 - **sherpa-onnx loads no adapter.** The LoRA is merged into the weights, exported to ONNX and
   quantised to int8: a speaker's model is a whole one, 240 MB, beside the shared one.
@@ -25,7 +26,8 @@ stays as it is, an independent second opinion.
    state's `adapt/<speaker>/`, never sent anywhere by itself.
 2. **Label.** Where the engines agree at high chances the text stands; a dispute needs a person, or
    a model with the conversation as context and a person's yes. Each label records which it was.
-   Clips are cut at pauses to 20 s, by the parts of "Joined parts" (speech.md).
+   Clips stay whole, an unsettled one is left out whole: a cut by the model's word times drops the
+   first word of a piece, since a token comes 0.1-0.2 s after its sound.
 3. **Hold out** a fifth, by day rather than by clip, people's labels only: neighbouring clips share
    words, and a score on them flatters.
 4. **Offer to train** past a threshold of labelled speech, a setting; 15 minutes to start with, a
@@ -38,6 +40,23 @@ stays as it is, an independent second opinion.
    is deleted and the reason shown.
 7. **Serve** as one more `[asr.recognisers.<name>]`, so a client picks it like any other, and going
    back is picking the old one.
+
+## Rounds
+
+One training is a round, not the end: speech keeps coming, and so do new terms. A round is a long
+job (4 minutes an epoch for 54 minutes of speech on an M2 Max) that starts by itself, on a schedule
+or once enough new labelled speech has gathered, on a machine that is idle and has the memory free.
+
+- Each round starts from the shared model over all of the speaker's clips, not from the last round's
+  adapter: mistakes of an old label would otherwise stay in the weights for good.
+- The held-out days stay held out in every round, or the rounds cannot be compared. New days join
+  them, a fifth again.
+- The gate compares with the model now serving, so a worse round changes nothing.
+
+**Any client, not only coderote.** A clip carries its source: the phone's dictation, the Yandex
+Station through [alisa](../../alisa/docs/agent.md). One speaker, one pool of speech, but a score per
+source: a microphone across the room is a different recording from a phone at the mouth, and a round
+that helps one may hurt the other. Alisa then either shares the model or gets its own.
 
 ## The replacement list goes
 
@@ -60,7 +79,9 @@ employer may be backed up or inspected by them: the client says so before the fi
 
 ## Open
 
-- Time and memory for a job on Apple silicon: unmeasured, and whether RNN-T's loss runs on Metal at
-  all. The first thing to try, since it decides whether a Mac can be that machine.
+- Metal works, with three repairs GigaAM's code does not have: torchaudio's RNN-T loss has no Metal
+  version, torch 2.8 multiplies by a transposed weight wrongly there without an error, and its own
+  attention keeps gigabytes after a long clip. Uncapped, a 217 s clip took 50 GB and the Mac down;
+  a job needs a memory cap and a watch on the machine's free memory. With both: 14 GB.
 - Whether joined parts and favoured words leave enough error to be worth a model of one's own: score
   them on the first labelled set before any training.

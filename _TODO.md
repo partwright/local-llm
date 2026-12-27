@@ -80,3 +80,7 @@
 26.12.27 · impact: med · effort: 4h
 - 🎓 Explainer for the owner: how LoRA works, on our own case, GigaAM tuned to one voice; probably in
   `projects/explainers`
+
+26.12.27 · impact: high · effort: 1w
+- 🔁 Speaker training as a scheduled job: collect, label, train, gate, serve in rounds; clips from
+  coderote and alisa alike (docs/speech-adapt.md)
