@@ -20,7 +20,7 @@ from fastapi import (
     status,
 )
 from fastapi.responses import PlainTextResponse
-from pydantic import BaseModel, Field, StrictBool
+from pydantic import BaseModel, Field, SecretStr, StrictBool
 
 from . import listed
 from .audio import AudioError, frame, to_speech
@@ -90,6 +90,12 @@ def feed(utterance: Utterance, samples: Samples) -> str:
 
 class Keep(BaseModel):
     keep: bool
+
+
+class Download(BaseModel):
+    github_token: SecretStr = Field(
+        SecretStr(""), description="Reads the adapter's private repository, this once; never kept"
+    )
 
 
 class Languages(BaseModel):
@@ -319,11 +325,12 @@ def router(speech: Speech, guard: Any) -> APIRouter:
     @admin.post(
         "/recognisers/{name}/download",
         status_code=202,
-        summary="Download a recogniser's pinned model in the background",
+        summary="Download a recogniser's pinned model in the background, its adapter's latest round",
     )
-    async def download(name: str) -> RecogniserState:
+    async def download(name: str, body: Download | None = None) -> RecogniserState:
+        token = body.github_token.get_secret_value() if body else ""
         try:
-            return speech.download(name)
+            return speech.download(name, token)
         except UnknownRecogniser as e:
             raise HTTPException(404, str(e)) from e
         except (SpeechError, ModelError) as e:

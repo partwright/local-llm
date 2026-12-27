@@ -131,6 +131,10 @@ postprocess = [
   { use = "wordfix", path = "replacements.txt", min_stem = 3, min_sound = 4, min_fuzzy = 6 },
 ]
 
+# Prints the GitHub token that reads a private `adapter` below when the download request brings none,
+# such as ["gh", "auth", "token"]; empty: only a request's own token, or a public repository.
+github_token_command = []
+
 # Recognisers by name, [asr.recognisers.<name>]; the platform overlay adds them. `model` names a
 # speech model in the file above; POST /admin/recognisers/<name>/download fetches it, and PUT
 # /admin/recognisers/<name>/keep holds it loaded past idle_unload_seconds. Every recogniser takes
@@ -147,6 +151,9 @@ postprocess = [
 #     from greedy to beam search. join: parts with less silence than this many seconds between
 #     them are recognised again as one (20 s at most) for the final text, which drops the full
 #     stops and wrong-alphabet words short parts get; about twice the decoding; 0: never.
+#     adapter: "owner/repo/folder" or "owner/repo/folder@ref" on GitHub, a LoRA trained on one
+#     speaker, grafted into this recogniser's own copy of the model (240 MB more on disk); each
+#     download takes the latest round (docs/speech.md, "Adapters").
 #   use = "pipe": a helper process on tinyasr-pipe's protocol, so a GPL model stays out of this
 #     one. command: the helper; languages: tinyasr's codes, each sentence decoded in every one
 #     (PUT /admin/recognisers/<name>/languages overrides them, saved across restarts);

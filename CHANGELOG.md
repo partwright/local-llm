@@ -58,8 +58,8 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
 - `PUT /admin/models/<name>/keep` and `PUT /admin/recognisers/<name>/keep` hold any model loaded, or
   let it go when idle, at runtime; the choice outlives a restart (`kept.json` in the state).
 - GigaAM's near parts are recognised again as one for the final text, its cut-made full stops
-  dropped where the other engine does not stop, the replacement list's spellings favoured
-  (`join`, `favour_list`); a dispute the list settles is written once.
+  dropped where the other engine does not stop, the replacement list's spellings favoured (`join`,
+  `favour_list`); a dispute the list settles is written once.
 - Engines merged on one stream (`recogniser` repeated, model `a+b` on the file route): every
   recogniser takes each frame at once, a client adds text-only engines (alisa: Yandex's), and the
   end's text keeps agreed words and writes each disagreement as every engine's variant,
@@ -111,6 +111,9 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
   D28's twelve invented screenshots read 0.27% CER, 80/80 numbers, the app's text on every one, on
   the Mac and on musl. Models pinned and downloaded like the speech models (`/admin/readers`),
   loaded on demand, freed after 30 idle seconds (`docs/reading.md`).
+- A recogniser's `adapter` names a speaker's LoRA in a GitHub repository, private or not: its
+  download grafts the latest round into a copy of GigaAM's int8 encoder with the standard library
+  alone, so the phone can do it too (`docs/speech.md`, "Adapters").
 - onnxruntime 1.28.2's Python wheel for CPython 3.14 on musl aarch64, absent from PyPI, built from
   the sherpa wheel's pins (`wheels/onnxruntime-musl/`), shipped with the rest of the `reading` extra
   (numpy moved into it) as `site-reading-cp314-musllinux-aarch64.tar.gz`, 45.5 MB, so the base site

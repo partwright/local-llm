@@ -32,6 +32,15 @@ def sha256_of(path: Path) -> str:
     return h.hexdigest()
 
 
+def _granted(r: httpx.Response) -> httpx.Response:
+    """GitHub answers 404, not 403, for a private repository the token cannot read."""
+    if r.status_code in (httpx.codes.UNAUTHORIZED, httpx.codes.FORBIDDEN, httpx.codes.NOT_FOUND):
+        raise HubError(f"{r.request.url.path}: {r.status_code}, absent or not open to this token")
+    if r.is_error:
+        raise HubError(f"{r.request.url.path}: {r.status_code}")
+    return r
+
+
 class Hub:
     def __init__(
         self, transport: httpx.AsyncBaseTransport | None = None, hosts: Iterable[str] = ()
@@ -106,15 +115,32 @@ class Hub:
         """Download to dest unless it is already there with the right sha256; resumes a .part."""
         await self.fetch_url(f"/{repo}/resolve/{commit}/{file.path}", file, dest, progress)
 
+    async def text(self, url: str, headers: dict[str, str]) -> str:
+        """A small text file or answer outside Hugging Face."""
+        return _granted(await self._http.get(url, headers=headers)).text
+
+    async def ask(self, url: str, body: dict[str, Any], headers: dict[str, str]) -> Any:
+        return _granted(await self._http.post(url, json=body, headers=headers)).json()
+
     async def fetch_url(
-        self, url: str, file: RemoteFile, dest: Path, progress: Callable[[int], None]
+        self,
+        url: str,
+        file: RemoteFile,
+        dest: Path,
+        progress: Callable[[int], None],
+        headers: dict[str, str] | None = None,
     ) -> None:
         """`fetch` from a URL of its own: a pinned file outside a repo, such as a release asset."""
         async with self._locks.setdefault(dest, asyncio.Lock()):
-            await self._fetch(url, file, dest, progress)
+            await self._fetch(url, file, dest, progress, headers)
 
     async def _fetch(
-        self, url: str, file: RemoteFile, dest: Path, progress: Callable[[int], None]
+        self,
+        url: str,
+        file: RemoteFile,
+        dest: Path,
+        progress: Callable[[int], None],
+        extra: dict[str, str] | None = None,
     ) -> None:
         if dest.exists() and dest.stat().st_size == file.bytes:
             if await asyncio.to_thread(sha256_of, dest) == file.sha256:
@@ -126,7 +152,7 @@ class Hub:
         have = part.stat().st_size if part.exists() else 0
         progress(have)
         if have < file.bytes:
-            headers = {"Range": f"bytes={have}-"} if have else {}
+            headers = {**(extra or {}), **({"Range": f"bytes={have}-"} if have else {})}
             async with self._http.stream("GET", url, headers=headers, timeout=None) as resp:
                 if resp.status_code not in (httpx.codes.OK, httpx.codes.PARTIAL_CONTENT):
                     raise HubError(f"{file.path}: {resp.status_code}")

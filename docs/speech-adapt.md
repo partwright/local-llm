@@ -1,8 +1,8 @@
 # Adapting a recogniser to its speaker
 
-A design; training has run by hand only, off this repository. Any user of the dictation gets a recogniser tuned to their own voice: an
-accent, two languages in one sentence, the terms they say. The recogniser is GigaAM v4; tinyasr
-stays as it is, an independent second opinion.
+A design; training has run by hand only, off this repository. Any user of the dictation gets a
+recogniser tuned to their own voice: an accent, two languages in one sentence, the terms they say.
+The recogniser is GigaAM v4; tinyasr stays as it is, an independent second opinion.
 
 ## What decides the design
 
@@ -11,11 +11,9 @@ stays as it is, an independent second opinion.
   trained on its own output, a model learns its mistakes.
 - **GigaAM's trainer takes this model** (salute-developers/GigaAM, `train_utils`): TSV manifests of
   `path, duration, transcription_e2e`, RNN-T heads, clips of 20 s at most (the encoder itself takes
-  400 s). It has full fine-tuning
-  and a frozen encoder, no LoRA: the adapter layers are ours to add.
-- **An adapter travels alone.** sherpa-onnx loads none, but the encoder's graph takes one: two small
-  matrix products added beside each attention projection of the shipped int8 file. A speaker is 3.3 MB
-  over the shared 240 MB, with no PyTorch export or new quantising, at the same speed.
+  400 s). It has full fine-tuning and a frozen encoder, no LoRA: the adapter layers are ours to add.
+- **An adapter travels alone**: 3.3 MB over the shared 240 MB, added to the shipped int8 file on the
+  device ([speech.md](speech.md#adapters)), with no PyTorch export or new quantising.
 - **How much speech**: with 5 minutes of read speech a speaker, a rank-8 LoRA took stock Whisper
   base.en from 0.329 to 0.202 WER on accented English; over an adapter already trained on that
   accent it gained 0.013, and 10 minutes were not reliably better than 5 (arXiv 2612.17480). GigaAM,
@@ -34,8 +32,8 @@ stays as it is, an independent second opinion.
 4. **Offer to train** past a threshold of labelled speech, a setting; 15 minutes to start with, a
    guess from the figure above.
 5. **Train** on a machine that can: `POST /v1/adapt/jobs` takes the labelled set and answers with
-   progress, then the model's files with their sha256. LoRA on the encoder's attention, a share of
-   other speakers' Russian and English in every batch against forgetting.
+   progress, then the adapter with its sha256. LoRA on the encoder's attention, a share of other
+   speakers' Russian and English in every batch against forgetting.
 6. **Gate.** The new model replaces the shared one for that speaker only if it beats it on the
    held-out set in each language on its own, and loses nothing on a fixed public set. Otherwise it
    is deleted and the reason shown.
@@ -82,7 +80,7 @@ employer may be backed up or inspected by them: the client says so before the fi
 
 - Metal works, with three repairs GigaAM's code does not have: torchaudio's RNN-T loss has no Metal
   version, torch 2.8 multiplies by a transposed weight wrongly there without an error, and its own
-  attention keeps gigabytes after a long clip. Uncapped, a 217 s clip took 50 GB and the Mac down;
-  a job needs a memory cap and a watch on the machine's free memory. With both: 14 GB.
+  attention keeps gigabytes after a long clip. Uncapped, a 217 s clip took 50 GB and the Mac down; a
+  job needs a memory cap and a watch on the machine's free memory. With both: 14 GB.
 - Whether joined parts and favoured words leave enough error to be worth a model of one's own: score
   them on the first labelled set before any training.

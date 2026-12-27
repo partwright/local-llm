@@ -18,6 +18,8 @@ from ..hub import Hub
 from ..kept import Kept
 from ..kept import Kind as KeptKind
 from ..plugins import Kind, Plugins, build_list, build_named
+from . import adapter as adapters
+from .adapter import Adapted, AdapterState
 from .merge import Shown
 from .models import FOLDER as MODELS_FOLDER
 from .models import Downloads, ModelFiles, Pins
@@ -31,9 +33,11 @@ KEYS = {
     "favour_list",
     "recognisers",
     "postprocess",
+    "github_token_command",
 }
 # A recogniser table's keys read here, not by its constructor: the word fields a client gets.
 TIMESTAMPS, PROBABILITIES = "timestamps", "probabilities"
+ADAPTER = "adapter"  # becomes part of `model`
 SHOWN = (TIMESTAMPS, PROBABILITIES)
 
 
@@ -59,12 +63,16 @@ class Settings:
     favour_list: bool = True
     recognisers: dict[str, dict[str, Any]] = field(default_factory=dict)
     postprocess: list[dict[str, Any]] = field(default_factory=list)
+    github_token_command: tuple[str, ...] = ()
 
     @staticmethod
     def from_table(table: dict[str, Any], base: Path) -> Settings:
         unknown = table.keys() - KEYS
         if unknown:
             raise SpeechError(f"[asr]: unknown {sorted(unknown)}")
+        command = table.get("github_token_command", [])
+        if not isinstance(command, list) or not all(isinstance(c, str) for c in command):
+            raise SpeechError("[asr] github_token_command: a list of strings")
         models = table.get("models") or None
         return Settings(
             models=models and base / models,  # an absolute path stays as it is
@@ -73,6 +81,7 @@ class Settings:
             favour_list=bool(table.get("favour_list", Settings.favour_list)),
             recognisers=dict(table.get("recognisers", {})),
             postprocess=list(table.get("postprocess", [])),
+            github_token_command=tuple(command),
         )
 
 
@@ -93,6 +102,7 @@ class RecogniserState(TypedDict):
     total_bytes: int
     bytes_on_disk: int
     download: Progress | None
+    adapter: AdapterState | None  # None: a plain model
 
 
 @dataclass
@@ -104,6 +114,7 @@ class _Held:
     kept: bool = False
     shown: Shown = field(default_factory=Shown)
     utterances: int = 0
+    stale: bool = False  # a new adapter came while this one was in use
     release: asyncio.Task[None] | None = None
 
 
@@ -171,6 +182,7 @@ class Speech:
         self._root = state / MODELS_FOLDER
         self._hub = Hub(transport, self._pins.hosts)
         self.downloads = Downloads(self._hub)
+        self._adapters = Hub(transport, adapters.HOSTS)
         context = {"state": state}
         tables = {n: self._with_model(n, t) for n, t in settings.recognisers.items()}
         shown = {n: _shown(n, t) for n, t in tables.items()}
@@ -285,10 +297,15 @@ class Speech:
         """`model`, a name in the pins file, becomes its files; a recogniser without one keeps
         its own."""
         if "model" not in table:
+            if ADAPTER in table:
+                raise SpeechError(f"[asr.recognisers.{name}] adapter needs a model")
             return table
         if not isinstance(table["model"], str):
             raise SpeechError(f"[asr.recognisers.{name}] model: a name in the speech models file")
-        return {**table, "model": self._pins.files(table["model"], self._root)}
+        model = self._pins.files(table["model"], self._root)
+        if ADAPTER in table:
+            model = adapters.adapted(name, table, model, self._root)
+        return {**{k: v for k, v in table.items() if k != ADAPTER}, "model": model}
 
     def names(self) -> list[str]:
         return list(self._held)
@@ -322,6 +339,8 @@ class Speech:
         finally:
             async with held.lock:
                 held.utterances -= 1
+                if not held.utterances:
+                    await self._drop_stale(held)
                 if not held.utterances and held.loaded and not held.kept:
                     held.release = asyncio.create_task(self._release(held))
 
@@ -355,12 +374,42 @@ class Speech:
             total_bytes=model.total if model else 0,
             bytes_on_disk=model.bytes_on_disk() if model else 0,
             download=self.downloads.progress(model) if model else None,
+            adapter=model.state() if isinstance(model, Adapted) else None,
         )
 
-    def download(self, name: str) -> RecogniserState:
+    def download(self, name: str, github_token: str = "") -> RecogniserState:
+        """An adapted recogniser's download takes its adapter's latest round every time.
+        `github_token` reads the adapter's repository, this once; without it, the configured
+        command's does."""
         model = self._model_of(name)
-        self.downloads.start(model)
+        if not isinstance(model, Adapted):
+            self.downloads.start(model)
+            return self.state(name)
+
+        async def build() -> None:
+            command = self.settings.github_token_command
+            token = github_token or await asyncio.to_thread(adapters.token_from, command)
+            await model.build(self._adapters, token)
+            await self._refresh(name)
+
+        self.downloads.start(model, build)
         return self.state(name)
+
+    async def _refresh(self, name: str) -> None:
+        """The next utterance runs on the new files; one in progress ends on the old."""
+        held = self.held(name)
+        async with held.lock:
+            held.stale = held.loaded
+            if not held.utterances:
+                await self._drop_stale(held)
+        if held.kept:
+            await self._load(name, held)
+
+    async def _drop_stale(self, held: _Held) -> None:
+        """Under the lock, with no utterance open."""
+        if held.stale:
+            await asyncio.to_thread(held.recogniser.close)
+            held.loaded = held.stale = False
 
     async def remove(self, name: str) -> int:
         """Deletes the recogniser's model files, releasing it first; Busy while in use."""
@@ -383,6 +432,7 @@ class Speech:
 
     async def aclose(self) -> None:
         await self._hub.aclose()
+        await self._adapters.aclose()
         for held in self._held.values():
             if held.release:
                 held.release.cancel()

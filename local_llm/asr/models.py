@@ -9,6 +9,7 @@ import asyncio
 import logging
 import shutil
 import tomllib
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -49,6 +50,10 @@ class ModelFiles:
 
     def path(self, name: str) -> Path:
         return self.folder / name
+
+    def source_path(self, name: str) -> Path:
+        """Where the pinned file itself is downloaded to."""
+        return self.path(name)
 
     def paths(self) -> list[Path]:
         return [self.path(f.name) for f in self.files]
@@ -119,14 +124,17 @@ class Downloads:
         self._hub = hub
         self._jobs: dict[str, _Job] = {}
 
-    def start(self, model: ModelFiles) -> None:
+    def start(self, model: ModelFiles, then: Callable[[], Awaitable[None]] | None = None) -> None:
+        """`then` runs once the files are in place, as part of the download: an adapter's build."""
         if self.busy(model.id):
             return
         job = _Job(task=None, done={})
         self._jobs[model.id] = job
-        job.task = asyncio.create_task(self._run(model, job))
+        job.task = asyncio.create_task(self._run(model, job, then))
 
-    async def _run(self, model: ModelFiles, job: _Job) -> None:
+    async def _run(
+        self, model: ModelFiles, job: _Job, then: Callable[[], Awaitable[None]] | None
+    ) -> None:
         try:
             for f in model.files:
 
@@ -134,10 +142,12 @@ class Downloads:
                     job.done[name] = n
 
                 pin = RemoteFile(f.name, f.bytes, f.sha256)
-                await self._hub.fetch_url(f.url, pin, model.path(f.name), progress)
+                await self._hub.fetch_url(f.url, pin, model.source_path(f.name), progress)
+            if then:
+                await then()
             job.state = State.READY
             log.info("model %s ready", model.id)
-        except (HubError, httpx.HTTPError, OSError) as e:
+        except (HubError, httpx.HTTPError, OSError, ValueError) as e:  # ValueError: a bad adapter
             job.state, job.error = State.FAILED, str(e)
             log.error("model %s download failed: %s", model.id, e)
 

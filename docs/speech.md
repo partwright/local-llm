@@ -42,10 +42,11 @@ utterance (196 ms at 11 s, 637 ms at 135 s): its paragraph pass rereads every co
   model `idle_unload_seconds` (30) after its last. coderote freed GigaAM's 240 MB after each
   dictation; a load costs 0.65-0.72 s on the Mac, so a dictation within the window skips it.
 - **`sherpa-onnx`**: GigaAM v4 offline with Silero cutting parts at 0.3 s pauses, at most 20 s, each
-  recognised while the next is spoken, then near parts once more as one ("Joined parts"). Words (config plus a stream's `word` parameters) are spelled
-  in GigaAM's pieces from `tokens.txt` by merge rank, each also capitalised; any word switches the
-  decoder from greedy to `modified_beam_search` until the next load. Optional dependency: the `asr`
-  extra, imported only at load.
+  recognised while the next is spoken, then near parts once more as one ("Joined parts"). Words
+  (config plus a stream's `word` parameters) are spelled in GigaAM's pieces from `tokens.txt` by
+  merge rank, each also capitalised; any word switches the decoder from greedy to
+  `modified_beam_search` until the next load. Optional dependency: the `asr` extra, imported only at
+  load.
 - **`pipe`**: tinyasr-pipe's protocol, one process an utterance (`ready`, then u32 count + f32
   frames in, a line of whole text per frame out, count 0 ends), so a GPL model stays out of this
   process. argv: `command`, the model's files in pinned order, `languages`, `start`, `threads`, and
@@ -85,19 +86,46 @@ sentences. 44 clips not looked at while choosing the settings; the words are the
 spellings and project names. `giga_heldout.py` and `giga_score.py`, in the lab's
 `.cache/coderote/explore/`:
 
-| clips      | recognised              | differ | other alphabet | sentences (tinyasr) |
-|------------|-------------------------|--------|----------------|---------------------|
-| 18 English | parts alone             | 25.6 % | 31             | 86 (37)             |
-| 18 English | joined, words favoured  | 21.6 % | 19             | 42 (37)             |
-| 26 Russian | parts alone             | 14.0 % | 28             | 127 (79)            |
-| 26 Russian | joined, words favoured  | 11.4 % | 41             | 83 (79)             |
+| clips      | recognised             | differ | other alphabet | sentences (tinyasr) |
+|------------|------------------------|--------|----------------|---------------------|
+| 18 English | parts alone            | 25.6 % | 31             | 86 (37)             |
+| 18 English | joined, words favoured | 21.6 % | 19             | 42 (37)             |
+| 26 Russian | parts alone            | 14.0 % | 28             | 127 (79)            |
+| 26 Russian | joined, words favoured | 11.4 % | 41             | 83 (79)             |
 
 Through this code, merged with tinyasr's kept words, 26 more clips (612 s): disputes 80 to 69, full
-stops and other ends 164 to 82, where tinyasr has 81 (`verify/dictation/joined_e2e.py` there).
-In Russian the other alphabet is mostly English terms spelled as such, which is the aim.
-Gain before the recogniser changed nothing on these recordings (speech 30 dB over the noise).
+stops and other ends 164 to 82, where tinyasr has 81 (`verify/dictation/joined_e2e.py` there). In
+Russian the other alphabet is mostly English terms spelled as such, which is the aim. Gain before
+the recogniser changed nothing on these recordings (speech 30 dB over the noise).
 
-[speech-adapt.md](speech-adapt.md) designs the next step, a model tuned to its speaker.
+## Adapters
+
+A recogniser whose table names an `adapter` runs GigaAM tuned to one speaker, beside the plain one:
+
+```toml
+[asr]
+github_token_command = ["gh", "auth", "token"]
+
+[asr.recognisers.gigaam-me]
+use = "sherpa-onnx"
+model = "gigaam-v4"
+adapter = "owner/repo/folder"  # @ref for a branch, tag or commit
+```
+
+- The folder holds `adapter.toml` (round, scale, the weights' size and sha256, the sha256 of the
+  int8 encoder it was trained over) and, in Git LFS, a safetensors file with a `down` and an `up`
+  matrix per layer. An adapter for another encoder is refused.
+- sherpa-onnx loads no adapter, so a download adds it to the encoder's graph as nodes beside each
+  layer ([graft.py](../local_llm/asr/graft.py)): standard library only, since the phone has no onnx
+  package. The result is a whole model in `speech/<model>@<recogniser>/`, 240 MB more on disk and no
+  slower.
+- `POST /admin/recognisers/<name>/download` takes the latest round each time; the next utterance
+  runs on it. `GET /admin/recognisers` gives `adapter`: `source`, `round`, `trained`.
+- A private repository needs a GitHub token: `{"github_token"}` in that request, used once and never
+  stored or logged, so a client that seals its keys keeps them; or what `github_token_command`
+  prints. It goes to `api.github.com` and `github.com` only.
+
+[speech-adapt.md](speech-adapt.md) has how an adapter is trained and when it may replace another.
 
 ## Engines, merged
 
@@ -152,10 +180,11 @@ disagreed in 60 places.
   count: mixed to mono, resampled linearly to 16 kHz in plain Python (no resampler wheel known for
   Android's CPython; speech is band-limited far below either rate), fed in 1 s frames.
 - `GET /admin/recognisers`: each one's model, downloaded, loaded, kept, languages, `timestamps`,
-  `probabilities`, bytes, download progress; `POST /admin/recognisers/<name>/download`; `DELETE
-  /admin/recognisers/<name>` (409 in use); `PUT /admin/recognisers/<name>/keep {"keep"}`: loaded now
-  if its model is here, else by its first utterance, and never released for idleness; saved in the
-  state's `kept.json` beside the chat models' choices, and loaded at start.
+  `probabilities`, bytes, download progress, `adapter` ([Adapters](#adapters)); `POST
+  /admin/recognisers/<name>/download`; `DELETE /admin/recognisers/<name>` (409 in use); `PUT
+  /admin/recognisers/<name>/keep {"keep"}`: loaded now if its model is here, else by its first
+  utterance, and never released for idleness; saved in the state's `kept.json` beside the chat
+  models' choices, and loaded at start.
 - `PUT /admin/recognisers/<name>/languages {"languages"}`: a `pipe` recogniser's codes from its next
   utterance, the first the start one; a single code fixes the language. Checked against the codes in
   the model file's name (`en-ru-uk.tzf.gz`), since tinyasr takes every language for an unknown one;
