@@ -76,3 +76,7 @@
 26.12.23 · impact: high · effort: 1h
 - ✅ 🧊 CI caches never hit: each lives under its tag's ref, invisible to the next tag; build them on
   master (paths filter on natives, wheels, tinyasr-pipe) so tag runs restore from the default branch
+
+26.12.27 · impact: med · effort: 4h
+- 🎓 Explainer for the owner: how LoRA works, on our own case, GigaAM tuned to one voice; probably in
+  `projects/explainers`
