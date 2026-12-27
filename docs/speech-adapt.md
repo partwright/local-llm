@@ -13,8 +13,9 @@ stays as it is, an independent second opinion.
   `path, duration, transcription_e2e`, RNN-T heads, clips of 20 s at most (the encoder itself takes
   400 s). It has full fine-tuning
   and a frozen encoder, no LoRA: the adapter layers are ours to add.
-- **sherpa-onnx loads no adapter.** The LoRA is merged into the weights, exported to ONNX and
-  quantised to int8: a speaker's model is a whole one, 240 MB, beside the shared one.
+- **An adapter travels alone.** sherpa-onnx loads none, but the encoder's graph takes one: two small
+  matrix products added beside each attention projection of the shipped int8 file. A speaker is 3.3 MB
+  over the shared 240 MB, with no PyTorch export or new quantising, at the same speed.
 - **How much speech**: with 5 minutes of read speech a speaker, a rank-8 LoRA took stock Whisper
   base.en from 0.329 to 0.202 WER on accented English; over an adapter already trained on that
   accent it gained 0.013, and 10 minutes were not reliably better than 5 (arXiv 2612.17480). GigaAM,
