@@ -3,6 +3,11 @@
 Local model serving on the owner's second MacBook; [docs/README.md](docs/README.md) has the setup
 and its reasons. Public repository, checked out inside the lab.
 
+- Before designing or changing anything around llama-server (slots, caches, drafts, flags, speed),
+  read what llama.cpp merged since our pin, `LLAMA_BUILD` in [`dist.sh`](dist.sh): the commits, then
+  `tools/server/README.md` and `common/arg.cpp` on master. Say what it already does before building
+  our own: its `--cache-disk` landed while we kept our own slot files
+  ([docs/konyok.md](docs/konyok.md#llamacpps-own-ssd-cache)).
 - Weights, slot files and logs live in `~/.config/partlab/local-llm/` on the serving Mac, never in
   the app; never delete `models/` while `llama-server` runs: it maps the files, and a deleted one
   only lives until the next restart.
