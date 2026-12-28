@@ -1,9 +1,9 @@
 # _TODO
 
 26.12.22 · impact: high · effort: 1h
-- 🎯 Qwen4's own MTP head as the draft: `--spec-type draft-mtp`, no second model; measure acceptance
-  and decode on the Mac, then the S26 ([llama.cpp
-  docs](https://github.com/ggml-org/llama.cpp/blob/master/docs/speculative.md))
+- 🎯 Qwen4's own MTP head as the draft: `--spec-type draft-mtp --spec-draft-n-max 1`, no second
+  model; measure acceptance and decode on the Mac, then the S26 ([why 1](docs/konyok.md#decode),
+  [llama.cpp docs](https://github.com/ggml-org/llama.cpp/blob/master/docs/speculative.md))
 
 26.12.22 · impact: high · effort: 4h
 - 🏁 DFlash2 draft for Qwen4, as [MobiInfer](https://github.com/IPADS-SAI/Mobiinfer-Android) runs
@@ -84,3 +84,19 @@
 26.12.27 · impact: high · effort: 1w
 - 🔁 Speaker training as a scheduled job: collect, label, train, gate, serve in rounds; clips from
   coderote and alisa alike (docs/speech-adapt.md)
+
+26.12.28 · impact: high · effort: 1d
+- 💾 Try llama.cpp's `--cache-disk` (b13372+) against our slot files; if it holds, delete ours, keep
+  the wrappers ([gaps and test](docs/konyok.md#llamacpps-own-ssd-cache))
+
+26.12.28 · impact: med · effort: 1h
+- 📖 Prefill with `--ubatch-size 2048` against the default 512 on the Mac: tok/s and memory
+  ([why](docs/konyok.md#prefill))
+
+26.12.28 · impact: med · effort: 1h
+- ⚖️ Measure `qwen4-q8` again without `--override-tensor`: the engram gather is not the cause
+  ([why](docs/konyok.md#engram-on-the-cpu))
+
+26.12.28 · impact: med · effort: 1d
+- ✂️ Trimmed draft vocabulary for Qwen4's MTP head, as konyok does; after MTP is measured
+  ([how](docs/konyok.md#decode))

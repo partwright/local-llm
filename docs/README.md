@@ -147,6 +147,7 @@ never a checkout: nothing to `uv sync`, no Homebrew llama.cpp to upgrade under t
 - [Relay traps: dead tunnels, stale listeners, expired logins](relay.md)
 - [Code: which module owns what, probes, the state directory](code.md)
 - [Bench: a client's real requests on candidate models](bench.md)
+- [konyok and newer llama.cpp: MTP, prefill, and an SSD cache that could replace ours](konyok.md)
 - [The musl sherpa-onnx wheel for the phone: why we build it, and how](sherpa-musl.md)
 - [Reading: pictures' text and names in a text, for anketa, on our musl onnxruntime](reading.md)
 - [Audio into the model: research for a projector and LoRA, side models first](audio-lora.md)

@@ -2,9 +2,9 @@
 
 - **Engram on the GPU, so Q4 weights.** Qwen4 carries a per-layer token-embedding table (the
   engram). On the CPU (`--override-tensor per_layer_token_embd=CPU`, the `qwen4-q8` entry) it is
-  mmapped from SSD and fits beside Q8 weights, but every layer's row gather becomes a CPU round
-  trip: 10 tok/s a sequence, GPU 0-25% busy. On the GPU, 48 tok/s. Q8 weights plus the engram
-  overflow the Metal working set; Q4 plus the IQ4_NL engram fit at 27 GB resident.
+  mmapped from SSD and fits beside Q8 weights, but ran at 10 tok/s a sequence, GPU 0-25% busy, for a
+  reason still open ([konyok.md](konyok.md#engram-on-the-cpu)). On the GPU, 48 tok/s. Q8 weights
+  plus the engram overflow the Metal working set; Q4 plus the IQ4_NL engram fit at 27 GB resident.
 - **Few slots, many clients.** An agent spends much of its wall clock in tools, so a slot per client
   idles; a stateless slot per turn re-prefills the whole context every turn (under Ollama every
   trial timed out on that). The proxy keys a conversation by its system prompt and first user
