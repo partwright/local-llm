@@ -108,6 +108,8 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
 - Of several languages tinyasr now speaks one at a time: tinylid, Telegram's detector, picks it from
   the first seconds and holds it, where each sentence used to choose again and flip. Models of
   several languages gain `tinylid.bin.gz` (3.9 MB): download them again. tinyasr is at `8bdecc4`.
+- v0.1.9 has tinyasr pick its language once, with tinylid, for coderote's live line: download the
+  tinyasr model again for its new file. Asset names are unchanged.
 - The release also carries the Mac's LocalLLM.app (`LocalLLM-macos-arm64.tar.gz`, by
   `dist.sh --public`), and one `SHA256SUMS` over all five assets. `ship.sh` deploys that release,
   checked by hash, with the owner's context rendered in by the new `context.sh`; `ship.sh --local`
