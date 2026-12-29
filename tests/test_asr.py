@@ -164,7 +164,12 @@ def test_the_pins_file_is_checked_whole(tmp_path: Path) -> None:
     assert [f.name for f in pins.models["tinyasr-en-ru-uk"]] == [
         "en-ru-uk.tzf.gz",
         "silero_vad.onnx.gz",
+        "tinylid.bin.gz",
     ]
+    for name, files in pins.models.items():  # several languages need the model that picks one
+        if name.startswith("tinyasr-"):
+            several = "-" in name.removeprefix("tinyasr-")
+            assert (files[-1].name == "tinylid.bin.gz") == several, name
     (tmp_path / "bad.toml").write_text('[models.m]\nfiles = [{ name = "a" }]\n')
     with pytest.raises(ModelError, match="a file needs"):
         Pins.load(tmp_path / "bad.toml")

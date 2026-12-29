@@ -6,7 +6,7 @@ license = "GPL-3.0-or-later"
 publish = false
 
 [dependencies]
-# Telegram's on-device recogniser at upstream commit fcb04d3b46fde69a6f73461a75567f94d613f0f9 (the
+# Telegram's on-device recogniser at upstream commit 8bdecc4d2bdd3eb53f3c7961372f8b102ea86dd0 (the
 # models in platforms/speech/models.toml), vendored with tinyasr.patch: each word's weakest token.
 tinyasr = { path = "vendor/tinyasr" }
 # The models ship gzipped. Inflate only: crates with build scripts fail on the phone, where a

@@ -48,8 +48,8 @@ model = "tinyasr-en-ru-uk"
 # The packaging fills in where tinyasr-pipe lies (coderote ships it as libtinyasr.so in jniLibs).
 command = ""
 languages = ["ru", "en"]
-# Of several languages, the one assumed until the first pick: starting in uk turned sherpa's
-# Russian clip all Ukrainian (coderote, 2026-12-18).
+# Of several languages, the one spoken until tinylid is sure of another: English read as Russian
+# keeps its alphabet, Russian read as English is noise (docs/research/spoken-language.md).
 start = "ru"
 # Two big cores on the S26 Ultra; the helper caps itself at those.
 threads = 4

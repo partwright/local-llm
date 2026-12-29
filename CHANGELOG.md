@@ -102,8 +102,12 @@ on the Mac, the tailnet and, through a reverse tunnel, Kubernetes pods.
   published with `publish.sh`.
 - v0.1.7 paces GigaAM per stream (`pause`, `draft`) for coderote's live line, and is the first
   release CI publishes again from its tag, `publish.sh` now only checking and pushing it.
-- v0.1.8 runs GigaAM with a speaker's adapter from a GitHub repository, and recognises its near parts
-  again as one for the final text, without the full stops cut parts got. Asset names are unchanged.
+- v0.1.8 runs GigaAM with a speaker's adapter from a GitHub repository, and recognises its near
+  parts again as one for the final text, without the full stops cut parts got. Asset names are
+  unchanged.
+- Of several languages tinyasr now speaks one at a time: tinylid, Telegram's detector, picks it from
+  the first seconds and holds it, where each sentence used to choose again and flip. Models of
+  several languages gain `tinylid.bin.gz` (3.9 MB): download them again. tinyasr is at `8bdecc4`.
 - The release also carries the Mac's LocalLLM.app (`LocalLLM-macos-arm64.tar.gz`, by
   `dist.sh --public`), and one `SHA256SUMS` over all five assets. `ship.sh` deploys that release,
   checked by hash, with the owner's context rendered in by the new `context.sh`; `ship.sh --local`

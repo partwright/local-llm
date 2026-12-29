@@ -49,15 +49,15 @@ utterance (196 ms at 11 s, 637 ms at 135 s): its paragraph pass rereads every co
   load.
 - **`pipe`**: tinyasr-pipe's protocol, one process an utterance (`ready`, then u32 count + f32
   frames in, a line of whole text per frame out, count 0 ends), so a GPL model stays out of this
-  process. argv: `command`, the model's files in pinned order, `languages`, `start`, `threads`, and
-  `words` while the client gets either word field (below): then the end's line is followed by a JSON
-  array of words. A relative `command` lies under the app folder (`bin/tinyasr-pipe`, from
-  `tinyasr-pipe/build.sh`).
+  process. argv: `command`, the model's files in pinned order (the recogniser, Silero, and tinylid
+  in a group of several languages), `languages`, `start`, `threads`, and `words` while the client
+  gets either word field (below): then the end's line is followed by a JSON array of words. A
+  relative `command` lies under the app folder (`bin/tinyasr-pipe`, from `tinyasr-pipe/build.sh`).
 - **The helper lives here**, coderote takes its phone build from the release
-  ([releases.md](releases.md)): tinyasr at upstream `fcb04d3` is vendored with
+  ([releases.md](releases.md)): tinyasr at upstream `8bdecc4` is vendored with
   [`tinyasr.patch`](../tinyasr-pipe/tinyasr.patch), which gives each word the log-probability of its
-  least sure token; upstream keeps it internal. To move the pin: copy upstream's `src` over
-  `vendor/tinyasr/src`, apply the patch, rebuild. The phone turns tinyasr's word fields on: the
+  least sure token; upstream keeps it internal. To move the pin: copy upstream's `src` and `include`
+  over `vendor/tinyasr`, apply the patch, rebuild. The phone turns tinyasr's word fields on: the
   release's helper takes the sixth argument; coderote's older one takes five and fails every
   utterance.
 
@@ -97,6 +97,17 @@ Through this code, merged with tinyasr's kept words, 26 more clips (612 s): disp
 stops and other ends 164 to 82, where tinyasr has 81 (`verify/dictation/joined_e2e.py` there). In
 Russian the other alphabet is mostly English terms spelled as such, which is the aim. Gain before
 the recogniser changed nothing on these recordings (speech 30 dB over the noise).
+
+## Spoken language
+
+tinyasr recognises in one language, as upstream requires since 2026-12-23; before, a re-decode chose
+among several at every sentence, and the text flipped. Given several, tinyasr-pipe asks tinylid,
+Telegram's 3.9 MB detector, once 1, 2, 5, 10 and 20 s of speech are heard
+([`language.rs`](../tinyasr-pipe/src/language.rs)): nothing waits for it. The text starts in the
+start language; once tinylid is sure of another, the audio so far is recognised again in it. Leaving
+that one takes 80 %, so close languages do not flip. Telegram's thresholds, but its "other" does not
+count: accented speech is mostly "other", and there Telegram's rule almost never switched.
+Measurements: [research/spoken-language.md](research/spoken-language.md).
 
 ## Adapters
 
@@ -186,11 +197,11 @@ disagreed in 60 places.
   utterance, and never released for idleness; saved in the state's `kept.json` beside the chat
   models' choices, and loaded at start.
 - `PUT /admin/recognisers/<name>/languages {"languages"}`: a `pipe` recogniser's codes from its next
-  utterance, the first the start one; a single code fixes the language. Checked against the codes in
-  the model file's name (`en-ru-uk.tzf.gz`), since tinyasr takes every language for an unknown one;
-  saved in `kept.json`, and listed with `known_languages` by `GET /admin/recognisers`. The Mac runs
-  `["ru"]`: given `["ru", "en"]` and starting in Russian, a re-decode still picked English for
-  «Алиса, выключи свет в офисе» (alisa, 2026-12-22).
+  utterance, the first the start one; a single code fixes the language, of several tinylid picks one
+  ("Spoken language"). Checked against the codes in the model file's name (`en-ru-uk.tzf.gz`), since
+  tinyasr takes every language for an unknown one; saved in `kept.json`, and listed with
+  `known_languages` by `GET /admin/recognisers`. The Mac runs `["ru"]`: alisa's commands are Russian
+  and mostly too short to pick from.
 - `PUT /admin/recognisers/<name>/words {"timestamps", "probabilities"}`: either or both, strict
   booleans, from the next utterance; an absent one stays; saved in `kept.json` over the config's.
 - `/admin/replacements`: the wordfix list, `GET` entries, `POST` heard forms onto a spelling, `PUT

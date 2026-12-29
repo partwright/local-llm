@@ -23,8 +23,7 @@ threads = 4
 use = "pipe"
 model = "tinyasr-en-ru-uk"
 command = "bin/tinyasr-pipe"
-# Russian only: with "en" beside it, a re-decode picked English for "Алиса, выключи свет" (alisa,
-# 2026-12-22). PUT /admin/recognisers/tinyasr/languages changes it at runtime.
+# Russian only: alisa's commands are Russian, and most are too short for tinylid to pick from. PUT /admin/recognisers/tinyasr/languages changes it at runtime.
 languages = ["ru"]
 start = "ru"
 threads = 4

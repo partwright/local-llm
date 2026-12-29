@@ -1,17 +1,21 @@
 //! tinyasr as a child process local-llm and coderote feed over a pipe, so the GPL library stays in a
 //! program of its own (local-llm's docs/speech.md).
 //!
-//! `tinyasr-pipe ASR.tzf.gz VAD.onnx.gz LANGS START THREADS [words]`: prints `ready` once the models load,
-//! then reads frames from stdin, each a little-endian u32 count and that many f32 samples (mono,
+//! `tinyasr-pipe ASR.tzf.gz VAD.onnx.gz [LID.bin.gz] LANGS START THREADS [words]`: of several LANGS
+//! tinylid picks one, so they need LID; START is spoken until it is sure. Prints `ready` once the
+//! models load, then reads frames from stdin, each a little-endian u32 count and that many f32 samples (mono,
 //! 16 kHz); a count of 0 ends the audio. After every frame it prints one line: the whole text so
 //! far, final words and the open ones. With `words`, the end's line is followed by one more: a JSON
 //! array of the words, each `{"text","start","end","logp"}`, logp its least sure token's. Errors go to
 //! stderr with exit 1.
 
+mod language;
+
 use std::io::{self, BufRead, BufWriter, Read, Write};
 use std::time::Instant;
 
-use tinyasr::{Event, Files, Models, Options, Session, Word};
+use language::Picker;
+use tinyasr::{Event, Files, Models, Options, Session, Word, lid};
 
 fn main() {
     if let Err(e) = run() {
@@ -21,30 +25,47 @@ fn main() {
 }
 
 fn run() -> Result<(), String> {
-    let args: Vec<String> = std::env::args().collect();
-    let (asr, vad, langs, start, threads, words) = match args.as_slice() {
-        [_, a, v, l, s, t] => (a, v, l, s, t, false),
-        [_, a, v, l, s, t, w] if w == WORDS => (a, v, l, s, t, true),
-        _ => return Err(format!("usage: tinyasr-pipe ASR.tzf.gz VAD.onnx.gz LANGS START THREADS [{WORDS}]")),
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let (args, words) = match args.split_last() {
+        Some((last, rest)) if last == WORDS => (rest, true),
+        _ => (&args[..], false),
+    };
+    let (asr, vad, lid, langs, start, threads) = match args {
+        [a, v, l, s, t] => (a, v, None, l, s, t),
+        [a, v, i, l, s, t] => (a, v, Some(i), l, s, t),
+        _ => return Err(format!("usage: tinyasr-pipe ASR.tzf.gz VAD.onnx.gz [LID.bin.gz] LANGS START THREADS [{WORDS}]")),
     };
     let threads: usize = threads.parse().map_err(|_| format!("threads: {threads}"))?;
     let asr = gunzip(asr)?;
     let vad = gunzip(vad)?;
     let mut models = Models::load(Files { asr: &asr, vad: &vad }).map_err(|e| format!("models: {e}"))?;
+    let codes: Vec<String> = langs.split(',').filter(|c| !c.is_empty()).map(String::from).collect();
+    let first = codes.first().ok_or("no language given")?;
+    let start = if codes.contains(start) { start } else { first };
+    let mut picker = match (codes.len(), lid) {
+        (1, _) => None,
+        (_, None) => return Err(format!("languages {langs}: several need tinylid's file")),
+        (_, Some(path)) => {
+            let mut model = lid::Model::from_bytes(&gunzip(path)?).map_err(|e| format!("tinylid: {e}"))?;
+            model.set_vad(&vad).map_err(|e| format!("tinylid's vad: {e}"))?;
+            Some((model, Picker::new(start)))
+        }
+    };
     drop((asr, vad));
     // The library's threads follow this one's affinity; mixing big and little cores is slower.
     let big = pin_to_big_cores();
-    models.set_threads(if big > 0 { big.min(threads) } else { threads });
+    let threads = if big > 0 { big.min(threads) } else { threads };
+    models.set_threads(threads);
+    if let Some((model, _)) = &mut picker {
+        model.set_threads(threads);
+    }
 
-    let codes: Vec<&str> = langs.split(',').filter(|c| !c.is_empty()).collect();
     let started = Instant::now();
-    // START: the language assumed until the first pick among several; empty: the first of LANGS.
-    let options = Options {
-        start_lang: start.clone(),
-        clock: Some(Box::new(move || started.elapsed().as_secs_f64())),
-        ..Options::default()
+    let open = |lang: &str| {
+        let clock = Box::new(move || started.elapsed().as_secs_f64());
+        Session::new(&models, lang, Options { clock: Some(clock), ..Options::default() })
     };
-    let mut session = Session::new(&models, &codes, options);
+    let mut session = open(start)?;
     let mut text = Text::default();
 
     let mut input = io::stdin().lock();
@@ -53,13 +74,25 @@ fn run() -> Result<(), String> {
     let mut samples = Vec::new();
     loop {
         let Some(count) = read_count(&mut input)? else { return Ok(()) };
+        samples.clear();
+        if count > 0 {
+            read_samples(&mut input, count, &mut samples)?;
+        }
+        if let Some((model, picker)) = &mut picker
+            && let Some(heard) = picker.hear(model, &codes, &samples, count == 0)
+        {
+            // Everything said so far again, in the language it was in.
+            session = open(&heard)?;
+            text = Text::default();
+            text.apply(session.push(picker.audio()));
+        } else if count > 0 {
+            text.apply(session.push(&samples));
+        }
         if count == 0 {
             text.apply(session.finish());
             line(&mut output, &text.render())?;
             return if words { line(&mut output, &text.json()) } else { Ok(()) };
         }
-        read_samples(&mut input, count, &mut samples)?;
-        text.apply(session.push(&samples));
         line(&mut output, &text.render())?;
     }
 }
@@ -78,7 +111,7 @@ impl Text {
                 Event::Commit(words) => self.committed.extend(words),
                 Event::Replace(words) => self.committed = words,
                 Event::Partial { open, tail } => self.open = open.into_iter().chain(tail).collect(),
-                Event::Language(_) | Event::Eou { .. } => {}
+                Event::Eou { .. } => {}
             }
         }
     }
@@ -185,7 +218,6 @@ fn read_samples(input: &mut impl Read, count: usize, samples: &mut Vec<f32>) -> 
     }
     let mut bytes = vec![0u8; count * 4];
     input.read_exact(&mut bytes).map_err(|e| format!("stdin: {e}"))?;
-    samples.clear();
     samples.extend(bytes.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])));
     Ok(())
 }

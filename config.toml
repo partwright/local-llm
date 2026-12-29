@@ -155,9 +155,9 @@ github_token_command = []
 #     speaker, grafted into this recogniser's own copy of the model (240 MB more on disk); each
 #     download takes the latest round (docs/speech.md, "Adapters").
 #   use = "pipe": a helper process on tinyasr-pipe's protocol, so a GPL model stays out of this
-#     one. command: the helper; languages: tinyasr's codes, each sentence decoded in every one
+#     one. command: the helper; languages: tinyasr's codes, of which tinylid picks the spoken one
 #     (PUT /admin/recognisers/<name>/languages overrides them, saved across restarts);
-#     start: the language assumed until the first pick; threads: at most this many. With
+#     start: the language until tinylid is sure of another; threads: at most this many. With
 #     timestamps and probabilities both false the helper is not asked for its words line.
 #   use = "pkg.mod:Attr": your own class with start(words) -> Utterance and close().
 
